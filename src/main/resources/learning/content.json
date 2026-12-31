@@ -4,7 +4,7 @@
       "id": "p1",
       "title": "阶段一 · 语言地基",
       "week": "W1–3",
-      "summary": "语法、面向对象、常用 API 与对象契约",
+      "summary": "语法、面向对象、常用 API、对象契约与泛型",
       "points": [
         {
           "id": "string-pool",
@@ -17,6 +17,12 @@
           "title": "equals 与 hashCode 契约",
           "tagline": "为什么重写 equals 必须同时重写 hashCode",
           "demoKey": null
+        },
+        {
+          "id": "generics",
+          "title": "泛型与类型擦除",
+          "tagline": "编译期的类型安全，运行时为什么“消失”了",
+          "demoKey": "generics"
         }
       ]
     },
@@ -24,7 +30,7 @@
       "id": "p2",
       "title": "阶段二 · 核心内功",
       "week": "W4–7",
-      "summary": "集合源码、并发、线程池与 JVM",
+      "summary": "集合源码、并发与 AQS、线程池与 JVM",
       "points": [
         {
           "id": "arraylist",
@@ -39,10 +45,22 @@
           "demoKey": "hashmap"
         },
         {
+          "id": "concurrenthashmap",
+          "title": "ConcurrentHashMap 的并发设计",
+          "tagline": "同样是线程安全的 Map，为什么它比 Hashtable 快一个量级",
+          "demoKey": "chm"
+        },
+        {
           "id": "counter",
           "title": "竞态、synchronized 与 CAS",
           "tagline": "8 个线程各加 5 万次，为什么结果少了",
           "demoKey": "counter"
+        },
+        {
+          "id": "aqs",
+          "title": "AQS 原理与 ReentrantLock",
+          "tagline": "一把锁的骨架：state、同步队列与 park/unpark",
+          "demoKey": "aqs"
         },
         {
           "id": "threadpool",
@@ -62,13 +80,19 @@
       "id": "p3",
       "title": "阶段三 · 工程与框架",
       "week": "W8–11",
-      "summary": "MySQL 索引与 Spring 核心原理",
+      "summary": "MySQL 索引、Spring 事务与 IoC/AOP",
       "points": [
         {
           "id": "mysql-index",
           "title": "联合索引：最左前缀、回表与覆盖索引",
           "tagline": "一条 SQL 到底扫了多少行",
           "demoKey": "index"
+        },
+        {
+          "id": "spring-tx",
+          "title": "Spring 事务：传播行为与失效场景",
+          "tagline": "为什么加了 @Transactional 还是没有回滚",
+          "demoKey": "tx"
         },
         {
           "id": "ioc-circular",
@@ -82,13 +106,25 @@
       "id": "p4",
       "title": "阶段四 · 实战与冲刺",
       "week": "W12+",
-      "summary": "高并发场景与限流算法",
+      "summary": "限流、缓存与消息队列等高并发场景",
       "points": [
         {
           "id": "ratelimit",
           "title": "限流算法：令牌桶、滑动窗口与固定窗口",
           "tagline": "同样的流量，为什么三种算法放行的结果不一样",
           "demoKey": "ratelimit"
+        },
+        {
+          "id": "redis",
+          "title": "Redis 缓存：穿透、击穿与雪崩",
+          "tagline": "数据库前面的那道墙，是怎么被击穿的",
+          "demoKey": "redis"
+        },
+        {
+          "id": "mq",
+          "title": "消息队列：削峰、可靠投递与幂等消费",
+          "tagline": "消息丢了、重复了、堆积了，分别怎么兜底",
+          "demoKey": "mq"
         }
       ]
     }
@@ -297,6 +333,113 @@
           ],
           "answer": 1,
           "explain": "HashSet 先按 hashCode 找桶。两个对象 hashCode 不同，被分到不同的桶，根本不会触发 equals 比较，所以两个都被加入，size 为 2。"
+        }
+      ]
+    },
+    "generics": {
+      "id": "generics",
+      "title": "泛型与类型擦除",
+      "tagline": "编译期的类型安全，运行时为什么“消失”了",
+      "phase": "阶段一 · 语言地基",
+      "tags": [
+        "泛型",
+        "语言基础"
+      ],
+      "demoKey": "generics",
+      "demoTitle": "实时演示：反射验证擦除、桥方法与 Signature 属性",
+      "project": "对应演示：GenericsDemoController",
+      "concept": "泛型（Generics）是把**类型**当作参数来使用的语法：定义类、接口、方法时先不写死具体类型，由使用时传入。它带来的直接收益是**编译期类型检查**和**消除强制类型转换**，让 `List<String>` 这样的集合在取出元素时不用再 `(String)` 强转。\n\n但 Java 的泛型是**类型擦除（Type Erasure）**实现的：泛型信息只存在于编译期，编译后的字节码里 `List<String>` 和 `List<Integer>` 都是 `List`，类型参数被擦除为 `Object`（有上界时擦除为上界，如 `<T extends Number>` 擦除为 `Number`）。这是 Java 5 引入泛型时为兼容已有字节码做的取舍——同一套 JVM 不需要为泛型新增类型系统。\n\n擦除带来的限制很典型：不能 `new T()`、不能 `new T[]`、不能对泛型做 `instanceof`（`list instanceof List<String>` 编译报错）、基本类型不能作为类型参数（只能 `List<Integer>` 而非 `List<int>`）、类的静态成员不能使用类级别的类型参数。\n\n擦除不等于信息全丢：类、字段、方法签名上的泛型信息会保留在 class 文件的 **Signature 属性**里，反射的 `getGenericSuperclass()`、`getGenericType()`、`getGenericInterfaces()` 能读出来，Spring 的 `ParameterizedTypeReference`、Jackson 的 `TypeReference` 正是靠这一点在运行时还原泛型类型；而局部变量的泛型信息不会保留。\n\n通配符是泛型灵活性的关键：`? extends T` 表示上界（只能读，不能写，Producer Extends），`? super T` 表示下界（只能写，读出是 Object，Consumer Super），即 **PECS 原则**。泛型方法、有界类型参数（`<T extends Comparable<T>>`）和类型推断（菱形运算符 `<>`）让 API 既安全又好用。",
+      "deep": [
+        {
+          "title": "擦除后到底变成了什么：源码与运行时的对照",
+          "body": "| 源码中的类型 | 擦除后 | 运行时 `getClass()` |\n|---|---|---|\n| `List<String>` | `List` | `java.util.ArrayList` |\n| `List<Integer>` | `List` | `java.util.ArrayList` |\n| `class Box<T>` 的字段 `T value` | `Object value` | 字段类型 `Object` |\n| `class NumBox<T extends Number>` 的 `T value` | `Number value` | 字段类型 `Number` |\n| `class Cmp<T extends Comparable<T>>` 的 `T value` | `Comparable value` | 字段类型 `Comparable` |\n| `List<String>` 局部变量 | 无任何泛型痕迹 | 只剩 `List` |\n\n规则是：**无界类型参数擦除为 `Object`，有界类型参数擦除为它的第一个上界**；泛型参数如果出现在方法签名里，编译器会在必要时插入强制类型转换。下面的实验可以现场验证：\n\n```java\nList<String> a = new ArrayList<String>();\nList<Integer> b = new ArrayList<Integer>();\nSystem.out.println(a.getClass() == b.getClass()); // true\n\nclass Holder {\n    List<String> names;\n    Map<String, Integer> scores;\n}\nField f = Holder.class.getDeclaredField(\"names\");\nSystem.out.println(f.getType());        // interface java.util.List（擦除后）\nSystem.out.println(f.getGenericType()); // java.util.List<java.lang.String>（Signature 保留）\n```\n\n`getType()` 看到的是擦除后的原始类型，`getGenericType()` 返回 `ParameterizedType`，说明泛型信息保存在 class 文件的 Signature 属性中——这就是“编译期擦除、元数据保留”。"
+        },
+        {
+          "title": "桥方法：为什么子类会多出一个 compareTo(Object)",
+          "body": "考虑一个实现 `Comparable<StringBox>` 的类：\n\n```java\nclass StringBox implements Comparable<StringBox> {\n    public int compareTo(StringBox other) { return 0; }\n}\n```\n\n接口 `Comparable<T>` 擦除后是 `Comparable`，其中抽象方法签名是 `compareTo(Object)`；而子类只写了 `compareTo(StringBox)`，参数类型不同，不构成重写。为了让多态分派正常工作，编译器会自动生成一个**桥方法（bridge method）**：\n\n```java\npublic int compareTo(Object o) {\n    return compareTo((StringBox) o);   // 编译器生成，带 ACC_BRIDGE 标志\n}\n```\n\n用反射调用 `StringBox.class.getDeclaredMethods()` 会看到两个 `compareTo`：一个是 `compareTo(StringBox)`，另一个是 `compareTo(Object)` 且 `isBridge() == true`。桥方法是编译器“补”出来的适配层，保证 `Comparable c = new StringBox(); c.compareTo(other)` 能调到子类实现。同时 `getGenericInterfaces()` 返回 `Comparable<StringBox>`，说明接口上的泛型实参也保留在 Signature 中。理解桥方法后，面试里“为什么子类方法反射多出一个 Object 参数的方法”“为什么重写泛型方法会有编译生成的桥接方法”就不再奇怪。"
+        },
+        {
+          "title": "PECS 与通配符：extends 读、super 写，以及数组协变的教训",
+          "body": "泛型是**不变（invariant）**的：`List<Object>` 不是 `List<String>` 的父类型，`List<Object> list = new ArrayList<String>()` 编译不通过——否则就能往里面 add 一个 Object，破坏原本的类型安全。需要灵活接受“某种子类型”时用通配符：\n\n- `List<? extends Number>`：元素类型是 Number 的某个子类，**可以读**（读出来当 Number 用），**不能写**（编译器不知道具体是 Integer 还是 Double），`add` 除 null 外都编译报错；\n- `List<? super Integer>`：元素类型是 Integer 的某个父类，**可以写** Integer 及其子类，**读出来只能是 Object**。\n\n这就是 **PECS：Producer Extends, Consumer Super**——生产者（只读出数据）用 `extends`，消费者（只写入数据）用 `super`。JDK 里的经典签名：\n\n```java\n// 把 src 拷进 dest：src 是生产者、dest 是消费者\npublic static <T> void copy(List<? super T> dest, List<? extends T> src)\n// 比较器：Comparator<? super T> 可以接受 T 或其父类的比较器\npublic static <T> T max(Collection<? extends T> coll, Comparator<? super T> comp)\n```\n\n对比数组：Java 数组是**协变**的，`Object[] arr = new String[1]` 能编译通过，但运行时往里面放 Integer 会抛 `ArrayStoreException`——类型错误被推迟到运行期；泛型选择不变 + 通配符，把这类错误挡在编译期。"
+        }
+      ],
+      "points": [
+        "泛型只存在于编译期，运行时被擦除：`List<String>` 与 `List<Integer>` 是同一个类。",
+        "无界类型参数擦除为 `Object`，有界类型参数擦除为第一个上界。",
+        "泛型信息保留在类、字段、方法签名的 Signature 属性中，可通过 `getGenericType()` 等反射读取；局部变量不保留。",
+        "不能 `new T()`、`new T[]`、`instanceof List<String>`，基本类型不能作类型参数。",
+        "编译器为泛型重写生成桥方法，保证擦除后的多态分派正确，反射可见 `isBridge()`。",
+        "通配符遵循 PECS：`? extends T` 只读（生产者），`? super T` 只写（消费者）。",
+        "泛型是不变的，数组是协变的；数组的协变会把类型错误推迟成运行时的 `ArrayStoreException`。"
+      ],
+      "code": "// 1. 擦除：不同泛型实参，运行时是同一个类\nList<String> a = new ArrayList<String>();\nList<Integer> b = new ArrayList<Integer>();\nSystem.out.println(a.getClass() == b.getClass()); // true\n\n// 2. 反射绕过编译期检查（堆污染 heap pollution）\nList<String> list = new ArrayList<String>();\nMethod add = List.class.getMethod(\"add\", Object.class);\nadd.invoke(list, 123);          // 运行时成功放进 Integer\n// String s = list.get(0);      // 取出时才抛 ClassCastException\n\n// 3. 反射读取字段上的泛型（Signature 属性）\nclass Holder { List<String> names; Map<String, Integer> scores; }\nField f = Holder.class.getDeclaredField(\"names\");\nSystem.out.println(f.getType());        // interface java.util.List\nSystem.out.println(f.getGenericType()); // java.util.List<java.lang.String>\n\n// 4. 有界类型参数擦除到第一个上界\nclass NumBox<T extends Number> { T value; }  // 字段类型变成 Number\n\n// 5. PECS：生产者 extends，消费者 super\nstatic <T> void copy(List<? super T> dest, List<? extends T> src) {\n    for (T t : src) { dest.add(t); }\n}\nstatic <T extends Comparable<? super T>> T max(Collection<? extends T> c) { /* ... */ }",
+      "pitfalls": [
+        "以为 `List<String>` 和 `List<Integer>` 运行时不同：用 `getClass()` 比较是同一个 `ArrayList`，基于泛型的类型判断在运行时做不到。",
+        "用 `instanceof List<String>` 做判断：编译直接报错，只能写 `instanceof List<?>` 或 `instanceof List`。",
+        "把 `List<Object>` 当成 `List<String>` 的父类接收参数：泛型不变，方法参数应写 `List<?>` 或 `List<? extends T>`。",
+        "以为 `getGenericType()` 万能：只有类、字段、方法签名等声明处的泛型信息会保留，局部变量的泛型信息已被擦除。",
+        "在泛型方法里创建泛型数组：`new T[10]`、`new List<String>[10]` 都不允许，需要传入 `Class<T>` 或使用集合替代，并注意 `@SafeVarargs` 只适用于无法被重写的可变参数方法。",
+        "把原始类型（raw type）和泛型混用：`List list = new ArrayList<String>(); list.add(1);` 编译器只给警告，运行时才在取出处抛 `ClassCastException`，即堆污染。"
+      ],
+      "interview": [
+        {
+          "q": "Java 泛型为什么要设计成类型擦除？",
+          "a": "为了向后兼容：Java 5 引入泛型时已有大量字节码和第三方库，如果泛型生成新类型，旧代码和 JVM 都要改。擦除让 `List<String>` 和 `List<Integer>` 在运行时都是 `List`，新代码能调用旧代码、旧代码也能调用新代码（raw type），JVM 无需改动。代价是运行期拿不到泛型实参，需要靠 Signature 属性反射或显式传入 `Class<T>`。"
+        },
+        {
+          "q": "类型擦除后，泛型信息完全消失了吗？",
+          "a": "没有完全消失。类声明、字段、方法参数和返回类型上的泛型信息会写进 class 文件的 Signature 属性，运行时可以通过 `getGenericSuperclass()`、`getGenericType()`、`getGenericInterfaces()`、`getGenericParameterTypes()` 读取，Spring 的 `ParameterizedTypeReference`、Jackson 的 `TypeReference` 就依赖这一点。真正丢失的是局部变量、对象实例上的泛型实参，以及 `new T()` 这类运行期需要的类型。"
+        },
+        {
+          "q": "什么是桥方法？为什么会生成它？",
+          "a": "桥方法是编译器为保证泛型擦除后的多态分派而生成的合成方法。例如子类实现 `Comparable<StringBox>`，擦除后接口方法是 `compareTo(Object)`，子类只写了 `compareTo(StringBox)`，编译器就补一个 `compareTo(Object)` 桥方法，内部把参数强转成 `StringBox` 再调用真正的实现。反射可以看到它并带有 `isBridge()` 标记。"
+        },
+        {
+          "q": "`List<? extends T>` 和 `List<? super T>` 有什么区别？",
+          "a": "`? extends T` 是上界通配符，列表元素是 T 或其子类，适合读取（取出可赋给 T），不能 add（编译器不知道具体子类型）；`? super T` 是下界通配符，列表元素是 T 或其父类，适合写入 T 及其子类，但读出只能是 Object。口诀是 PECS：Producer Extends，Consumer Super。典型例子是 `Collections.copy(List<? super T> dest, List<? extends T> src)`。"
+        },
+        {
+          "q": "为什么不能创建泛型数组，比如 `new List<String>[10]`？",
+          "a": "数组是协变的且运行时会做元素类型检查，而泛型是不变的且被擦除。若允许创建，`List<String>[] arr = new List<String>[10]` 向上转型为 `Object[]` 后可以放入 `List<Integer>`，运行时的数组检查看到的是擦除后的 `List`，无法发现类型不匹配，取出时才会抛 `ClassCastException`，破坏类型安全。因此编译器禁止泛型数组创建，改用集合或 `(List<String>[]) new List<?>[10]` 并承担未检查警告。"
+        },
+        {
+          "q": "`Class<T>` 和 `T` 在反射、框架里为什么经常一起出现？",
+          "a": "因为擦除后运行期拿不到 T，只能通过 `Class<T>` 对象把类型显式传进来，比如 `TypeReference<T>` 的匿名子类写法：`new TypeReference<List<User>>() {}` 之所以能拿到 `List<User>`，是因为匿名子类的父类签名 `TypeReference<List<User>>` 被编译器写进了 Signature，反射 `getGenericSuperclass()` 就能还原。框架用这种“继承 + Signature”的技巧绕开局部变量泛型擦除。"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "以下代码输出什么？\n`List<String> a = new ArrayList<>(); List<Integer> b = new ArrayList<>(); System.out.println(a.getClass() == b.getClass());`",
+          "options": [
+            "true",
+            "false",
+            "编译错误",
+            "运行时抛 ClassCastException"
+          ],
+          "answer": 0,
+          "explain": "泛型在编译后被擦除，`a` 和 `b` 的运行时类型都是 `ArrayList`，`getClass()` 返回同一个 Class 对象，所以是 true。"
+        },
+        {
+          "q": "`class Box<T extends Number> { T value; }` 中字段 `value` 擦除后的类型是？",
+          "options": [
+            "Object",
+            "Number",
+            "T",
+            "Comparable"
+          ],
+          "answer": 1,
+          "explain": "有界类型参数擦除为它的第一个上界，`T extends Number` 擦除后就是 Number；无界 `<T>` 才会擦除为 Object。"
+        },
+        {
+          "q": "方法签名 `void fill(List<? super Integer> list)` 中，下列哪个操作可以编译通过？",
+          "options": [
+            "list.add(new Integer(1))",
+            "Integer x = list.get(0)",
+            "list.add(new Object())",
+            "list.add(new Number())"
+          ],
+          "answer": 0,
+          "explain": "`? super Integer` 表示元素类型是 Integer 或其父类，可以写入 Integer 及其子类；读出来只能赋给 Object，不能直接赋给 Integer；Object 和 Number 不是 Integer 的子类，不能写入。"
         }
       ]
     },
@@ -519,6 +662,118 @@
         }
       ]
     },
+    "concurrenthashmap": {
+      "id": "concurrenthashmap",
+      "title": "ConcurrentHashMap 的并发设计",
+      "tagline": "同样是线程安全的 Map，为什么它比 Hashtable 快一个量级",
+      "phase": "阶段二 · 核心内功",
+      "tags": [
+        "并发编程",
+        "集合源码"
+      ],
+      "demoKey": "chm",
+      "demoTitle": "实时演示：真实多线程下 HashMap / synchronizedMap / CHM 的写入对比",
+      "project": "对应演示：ConcurrentHashMapDemoController",
+      "concept": "`HashMap` 不是线程安全的：多个线程同时 `put` 可能互相覆盖、`size` 不准，JDK 7 头插法扩容还可能把链表连成环导致 `get` 死循环（JDK 8 改为尾插，不再成环，但仍会丢数据）。`Hashtable` 和 `Collections.synchronizedMap` 的做法是**整张表一把锁**，读写都串行化，并发度几乎为零。\n\n`ConcurrentHashMap`（JDK 8）的思路是**把锁的粒度降到单个桶**：\n\n- 空桶写入用 **CAS**（`casTabAt`）直接放入头节点，完全无锁；\n- 桶非空时用 `synchronized` 锁住**桶的头节点**，再在链表/红黑树里插入或更新；\n- 读操作**完全无锁**：`table` 数组、`Node.val`、`Node.next` 都是 volatile，靠可见性保证读到最新值；\n- 扩容时允许多个线程**协同迁移**：每个线程领取一段桶（stride），已迁完的桶放一个 `ForwardingNode` 标记，读线程遇到它会去新表查，写线程遇到它会帮忙扩容；\n- 计数用 `baseCount` + `CounterCell[]` 分段累加（类似 `LongAdder`），避免所有线程争同一个计数器。\n\nJDK 7 用的是 **Segment 分段锁**（默认 16 段，每段一个 ReentrantLock），并发度受段数限制，且段对象本身占内存。JDK 8 去掉 Segment 后，锁粒度从“段”细化为“桶”，空桶写入走 CAS，并发度和内存表现都更好。\n\n使用上有几个关键点：CHM **不允许 null 键和 null 值**（`put(null, ...)` 抛 NPE），因为并发下无法区分“键不存在”和“值为 null”；`get` 之后再 `put` 是两步操作，**不是原子的**，计数、判重这类“读-改-写”必须用 `computeIfAbsent`、`compute`、`merge`、`putIfAbsent` 等原子方法；迭代器是**弱一致**的，不抛 `ConcurrentModificationException`，但可能看不到迭代开始之后的更新。",
+      "deep": [
+        {
+          "title": "putVal：空桶 CAS、非空桶 synchronized 锁头节点",
+          "body": "JDK 8 的写入流程（精简）：\n\n```java\nfinal V putVal(K key, V value, boolean onlyIfAbsent) {\n    if (key == null || value == null) throw new NullPointerException();\n    int hash = spread(key.hashCode());          // h ^ (h >>> 16)\n    int binCount = 0;\n    for (Node<K,V>[] tab = table;;) {\n        int n, i, fh; Node<K,V> f;\n        if (tab == null || (n = tab.length) == 0) tab = initTable();\n        else if ((f = tabAt(tab, i = (n - 1) & hash)) == null) {\n            if (casTabAt(tab, i, null, new Node<K,V>(hash, key, value, null)))\n                break;                          // 空桶：CAS 放入，失败则重试\n        } else if ((fh = f.hash) == MOVED) {\n            tab = helpTransfer(tab, f);         // 遇到 ForwardingNode：协助扩容\n        } else {\n            V oldVal = null;\n            synchronized (f) {                  // 只锁当前桶的头节点\n                if (tabAt(tab, i) == f) {\n                    if (fh >= 0) {              // 链表\n                        for (Node<K,V> e = f;; ++binCount) {\n                            if (e.hash == hash && (e.key == key || key.equals(e.key))) {\n                                oldVal = e.val; if (!onlyIfAbsent) e.val = value; break;\n                            }\n                            if (e.next == null) { e.next = new Node<K,V>(hash, key, value, null); break; }\n                            e = e.next;\n                        }\n                    } else if (f instanceof TreeBin) { /* 红黑树插入 */ }\n                }\n            }\n            if (binCount >= TREEIFY_THRESHOLD) treeifyBin(tab, i);  // 链表 ≥ 8 转树\n            if (oldVal != null) return oldVal;\n            break;\n        }\n    }\n    addCount(1L, binCount);                     // 计数并检查扩容\n    return null;\n}\n```\n\n为什么锁头节点是安全的：链表插入只改尾部 `next`，头节点引用本身不变；更新已有节点只改 `val`；扩容迁移某个桶时同样要先锁住该桶头节点。所以“锁头节点”就能覆盖这个桶的所有写操作，不同桶之间互不干扰。"
+        },
+        {
+          "title": "扩容、sizeCtl 与多线程协助迁移",
+          "body": "`sizeCtl` 是 CHM 的“总控开关”：\n\n| sizeCtl 取值 | 含义 |\n|---|---|\n| 0 | 默认值，尚未初始化 |\n| -1 | 正在初始化 `table`（`initTable` 用 CAS 抢这个标记，保证只初始化一次） |\n| -(1 + n) | 正在扩容，有 n 个线程参与迁移 |\n| > 0 | 扩容阈值（容量 × 0.75），或构造时传入的初始容量 |\n\n当 `addCount` 发现元素数达到阈值，就调用 `transfer`：新建两倍容量的 `nextTable`，把 `sizeCtl` 设为一个负数表示扩容中，然后按**步长 stride** 把旧表的桶分配给多个线程迁移。每迁完一个桶，就在旧表该位置放一个 `ForwardingNode`（`hash = MOVED = -1`，内部持有 `nextTable` 引用）：\n\n- **读线程**遇到 `ForwardingNode`：调用它的 `find` 去 `nextTable` 查，不用等扩容结束；\n- **写线程**遇到 `ForwardingNode`：调用 `helpTransfer` 领取一段桶一起迁移，迁完再写入新表。\n\n迁移一个桶时同样 `synchronized (f)` 锁住旧表的桶头节点，再把节点拆成低位 `lo` 和高位 `hi` 两条链（利用 `hash & n` 判断去向），保持原有顺序，分别放进新表的 `i` 和 `i + n` 位置。这样扩容不会阻塞读，也不会出现两个线程写同一个桶。\n\n计数方面，`size()` 用 `baseCount` 加所有 `CounterCell` 的值求和（`sumCount`），高并发下 CAS `baseCount` 失败就落到某个 Cell 上累加，思路和 `LongAdder` 一样；`mappingCount()` 返回 `long`，元素很多时优先用它。"
+        },
+        {
+          "title": "复合操作、null 限制与弱一致迭代器",
+          "body": "CHM 只保证**单个方法**的原子性，“先 get 再 put”两步之间仍可能被其他线程插入：\n\n```java\n// 错误：并发下会丢更新\nInteger v = map.get(key);\nmap.put(key, v == null ? 1 : v + 1);\n\n// 正确：用原子复合方法\nmap.merge(key, 1, Integer::sum);                       // 不存在则放 1，存在则求和\nmap.computeIfAbsent(key, k -> new ArrayList<String>()); // 只在缺失时计算并放入\nmap.compute(key, (k, v) -> v == null ? 1 : v + 1);      // 读改写原子完成\nmap.putIfAbsent(key, 1);                               // 只在缺失时放入\n```\n\n注意 `computeIfAbsent` 的映射函数在持有桶锁时执行：函数里不要做耗时操作，更不要修改同一个 map，否则可能阻塞其他线程或抛 `IllegalStateException`（检测到递归更新）。`merge` 的 remapping 函数返回 null 时会删除该键。\n\n**为什么不允许 null**：如果 `get(key)` 返回 null，在并发环境下你无法区分“键不存在”和“键存在但值是 null”，`containsKey` 再 `get` 也不原子，`computeIfAbsent` 也无法判断是否该计算。HashMap 允许 null 是单线程设计下的便利，CHM 直接禁止，用 NPE 把问题暴露在写入时。\n\n**弱一致迭代器**：CHM 的迭代器基于创建时的表快照遍历，不会抛 `ConcurrentModificationException`，但不保证看到迭代期间的所有修改；`size()` 在高并发写入时也只是某一时刻的近似汇总，需要强一致遍历时要业务层自己加锁或使用不可变快照。"
+        }
+      ],
+      "points": [
+        "JDK 8 的 CHM 去掉 Segment，锁粒度细化到桶：空桶 CAS，非空桶 synchronized 锁头节点，读操作无锁。",
+        "table、Node.val、Node.next 都是 volatile，保证读线程的可见性。",
+        "sizeCtl 控制初始化与扩容：-1 初始化，-(1+n) 表示 n 个线程扩容中，>0 为阈值或初始容量。",
+        "扩容时多线程按 stride 协助迁移，旧桶放 ForwardingNode，读转发到新表，写线程帮忙扩容。",
+        "计数用 baseCount + CounterCell[] 分段累加，高并发下比单变量 CAS 更少冲突。",
+        "get + put 不是原子的，计数/判重要用 computeIfAbsent、compute、merge、putIfAbsent。",
+        "不允许 null 键值；迭代器弱一致、不抛 ConcurrentModificationException，size 非强一致快照。"
+      ],
+      "code": "// 1. 复合操作必须用原子方法（否则并发丢更新）\nInteger v = map.get(key);\nmap.put(key, v == null ? 1 : v + 1);   // 错误：读-改-写两步\n\nmap.merge(key, 1, Integer::sum);        // 正确\nmap.computeIfAbsent(key, k -> new CopyOnWriteArrayList<String>());\nmap.putIfAbsent(key, 1);\n\n// 2. 批量初始化（每个 key 只计算一次）\nmap.computeIfAbsent(userId, id -> loadUserFromDb(id));\n\n// 3. JDK 8 putVal 的三个关键分支\nif ((f = tabAt(tab, i = (n - 1) & hash)) == null) {\n    if (casTabAt(tab, i, null, new Node<K, V>(hash, key, value, null))) break;\n} else if ((fh = f.hash) == MOVED) {\n    tab = helpTransfer(tab, f);\n} else {\n    synchronized (f) { /* 锁桶头节点：链表/红黑树插入或更新 */ }\n}\n\n// 4. 遍历：弱一致，不会抛 ConcurrentModificationException\nfor (Map.Entry<String, Integer> e : map.entrySet()) {\n    // 迭代期间的修改不保证可见\n}\n\n// 5. 元素很多时用 long 类型的计数\nlong count = map.mappingCount();",
+      "pitfalls": [
+        "把 `ConcurrentHashMap` 当成“所有操作都线程安全”：`get` 后再 `put`、`if (!containsKey) put` 都是复合操作，并发下仍会丢更新或重复计算，必须用 `computeIfAbsent`/`merge`/`putIfAbsent`。",
+        "在 `computeIfAbsent` 的映射函数里修改同一个 map 或做 RPC/慢查询：函数在持有桶锁期间执行，既阻塞其他线程又可能触发递归更新的 `IllegalStateException`。",
+        "向 CHM 存入 null 键或 null 值：直接抛 `NullPointerException`，这是设计约束，需要表示“空值”时用 `Optional` 或哨兵对象。",
+        "以为 `size()` 是强一致的：`sumCount` 遍历各个 CounterCell 求和，高并发写入时是近似值，元素多时优先用 `mappingCount()` 并接受弱一致。",
+        "依赖 CHM 迭代器的实时性：迭代器是弱一致的，不抛 `ConcurrentModificationException`，但遍历期间的新增/删除不保证可见。",
+        "在 JDK 7 语义下讨论 CHM：JDK 7 是 Segment 分段锁（默认 16 段，并发度受段数限制），JDK 8 已改为 CAS + synchronized 桶锁 + 协助扩容，面试要能区分两者。",
+        "把 `Collections.synchronizedMap` 的复合操作当成安全：它的每个方法都加同一把锁，但 `get` 后 `put` 之间锁已释放，仍需要 `synchronized (map)` 包住整个复合操作。"
+      ],
+      "interview": [
+        {
+          "q": "ConcurrentHashMap 在 JDK 7 和 JDK 8 中的实现有什么区别？",
+          "a": "JDK 7 使用 Segment 分段锁：默认 16 个 Segment，每个继承 ReentrantLock，每段管理一个 HashEntry 数组，并发度受段数限制，内存开销大，扩容要锁整段。JDK 8 去掉 Segment，改为 Node 数组 + CAS + synchronized 锁桶头节点：空桶用 CAS 写入，非空桶只锁头节点，读操作无锁，扩容支持多线程协助迁移（ForwardingNode + stride），并发粒度从段降到桶，内存和扩展性更好。"
+        },
+        {
+          "q": "JDK 8 的 CHM 如何保证并发写入不丢数据？",
+          "a": "空桶写入用 casTabAt 原子地把 null 替换成新节点；桶非空时 synchronized 锁住桶的头节点再插入或更新，不同桶互不干扰；扩容迁移每个桶时也先锁住旧桶头节点，迁完放 ForwardingNode，其他线程遇到会帮忙迁移；计数用 baseCount 加 CounterCell 分段 CAS。写操作之间通过“锁桶头 + CAS 空桶”互斥，读操作依靠 volatile 保证可见性。"
+        },
+        {
+          "q": "CHM 的 get 操作为什么不需要加锁？",
+          "a": "Node 的 val 和 next 都是 volatile，table 数组元素通过 tabAt 以 volatile 语义读取，所以读线程能看到写线程已经完成的更新。get 只按 hash 定位桶，遇到链表就遍历、遇到 TreeBin 走红黑树查找、遇到 ForwardingNode 去 nextTable 查，整个过程中数据结构不会因读而被修改，因此无需加锁。"
+        },
+        {
+          "q": "为什么 ConcurrentHashMap 不允许 null 键和 null 值？",
+          "a": "并发环境下 get 返回 null 无法区分“键不存在”和“键存在但值为 null”，containsKey 后再 get 也不具备原子性，computeIfAbsent 也无法判断是否需要计算。HashMap 允许 null 是单线程下的便利设计；CHM 直接禁止，在写入时就抛 NullPointerException，避免歧义。"
+        },
+        {
+          "q": "sizeCtl 和 ForwardingNode 分别起什么作用？",
+          "a": "sizeCtl 是控制字段：0 表示未初始化，-1 表示正在初始化（CAS 抢占保证只有一个线程初始化），-(1+n) 表示有 n 个线程正在扩容，正数表示扩容阈值或初始容量。ForwardingNode 是扩容期间放在已迁移桶上的占位节点，hash 为 MOVED(-1)，内部指向 nextTable：读线程遇到它去新表查，写线程遇到它调用 helpTransfer 参与迁移。"
+        },
+        {
+          "q": "CHM 的迭代器是强一致的吗？为什么不会抛 ConcurrentModificationException？",
+          "a": "不是强一致，而是弱一致：迭代器基于创建时的表结构遍历，不记录 modCount，也不做 fail-fast 检查，所以不会抛 ConcurrentModificationException；但迭代期间其他线程的插入、删除不保证被看到，也不保证看到同一时刻的完整快照。需要强一致视图时要在业务层加锁或复制一份快照。"
+        },
+        {
+          "q": "`computeIfAbsent` 和 `get` + `put` 有什么区别？",
+          "a": "get 后 put 是两步操作，中间可能被其他线程插入，导致重复计算或覆盖别人的值；computeIfAbsent 在桶锁内原子地完成“检查是否存在 → 计算 → 放入”，同一 key 的映射函数只会被执行一次（其他线程会等待并拿到结果）。代价是映射函数在持锁期间执行，不能太长，也不能修改同一个 map，否则可能阻塞或抛 IllegalStateException。"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "JDK 8 的 ConcurrentHashMap 在写入一个空桶时使用的方式是？",
+          "options": [
+            "synchronized 锁整张表",
+            "CAS 把 null 替换为新节点",
+            "ReentrantLock 锁 Segment",
+            "先加读锁再加写锁"
+          ],
+          "answer": 1,
+          "explain": "空桶写入走 casTabAt 无锁 CAS；只有桶非空时才 synchronized 锁住桶的头节点。Segment 分段锁是 JDK 7 的实现。"
+        },
+        {
+          "q": "关于 CHM 的复合操作，下列哪种写法在并发下是安全的？",
+          "options": [
+            "if (!map.containsKey(k)) map.put(k, 1);",
+            "Integer v = map.get(k); map.put(k, v == null ? 1 : v + 1);",
+            "map.merge(k, 1, Integer::sum);",
+            "先 size() 判断再 put"
+          ],
+          "answer": 2,
+          "explain": "merge 是 CHM 提供的原子复合方法，在桶锁内完成读-改-写；前两种和先 size 再 put 都是两步操作，中间可能被其他线程插入导致丢更新。"
+        },
+        {
+          "q": "CHM 扩容时，已迁移的桶上会放什么节点？",
+          "options": [
+            "TreeBin",
+            "ForwardingNode（hash 为 MOVED）",
+            "null",
+            "Segment"
+          ],
+          "answer": 1,
+          "explain": "迁移完的桶会放 ForwardingNode，其 hash 为 MOVED(-1) 并持有 nextTable 引用：读线程遇到它去新表查，写线程遇到它帮忙扩容。"
+        }
+      ]
+    },
     "counter": {
       "id": "counter",
       "title": "竞态、synchronized 与 CAS",
@@ -626,6 +881,118 @@
           ],
           "answer": 1,
           "explain": "new 包含分配内存、初始化、赋值三步，重排会让另一线程看到非 null 但未初始化完成的对象；volatile 禁止这种重排并保证可见性。方法本身的互斥由 synchronized 块保证。"
+        }
+      ]
+    },
+    "aqs": {
+      "id": "aqs",
+      "title": "AQS 原理与 ReentrantLock",
+      "tagline": "一把锁的骨架：state、同步队列与 park/unpark",
+      "phase": "阶段二 · 核心内功",
+      "tags": [
+        "并发编程",
+        "AQS"
+      ],
+      "demoKey": "aqs",
+      "demoTitle": "实时演示：手写 MiniAQS 跑多线程抢锁，观察排队、park 与唤醒",
+      "project": "对应子项目：wheel/aqs/MiniAQS 与 MiniReentrantLock",
+      "concept": "**AQS（AbstractQueuedSynchronizer）** 是 JUC 的基石：`ReentrantLock`、`ReentrantReadWriteLock`、`Semaphore`、`CountDownLatch`、`FutureTask`、线程池 `Worker` 都在它上面实现。它的思想是把“排队、阻塞、唤醒”这些通用逻辑抽出来，子类只需要回答一个问题：**当前状态能不能获取/释放**。\n\nAQS 内部只有三样核心：一个 `volatile int state`（同步状态）、一个 **FIFO 双向队列**（CLH 队列的变体，head 是哨兵节点）、以及 `CAS` + `LockSupport.park/unpark`。子类通过重写 `tryAcquire`、`tryRelease`（独占模式）或 `tryAcquireShared`、`tryReleaseShared`（共享模式）来定义 state 的含义，AQS 负责把拿不到锁的线程入队、挂起，并在释放时唤醒后继节点。\n\n以独占模式为例：`acquire` 先调 `tryAcquire`，失败就 `addWaiter` 入队，再在 `acquireQueued` 里自旋——只有前驱是 head 时才再尝试一次 `tryAcquire`，仍失败就把前驱的 `waitStatus` 标记为 `SIGNAL` 并 `park` 挂起。`release` 调用 `tryRelease`，成功后把 head 的 `waitStatus` 清 0，找到下一个未取消的节点 `unpark`。\n\n`ReentrantLock` 用 state 记录**重入次数**，并用 `exclusiveOwnerThread` 记录持有者：同一线程再次获取时 state 加一，释放时减一，减到 0 才真正释放并唤醒后继。**非公平锁**在 `lock()` 时先直接 CAS 抢一次，抢不到再排队，吞吐更高但可能插队；**公平锁**的 `tryAcquire` 先检查 `hasQueuedPredecessors()`，队列里有人等待就不抢。\n\nAQS 还提供 **Condition** 条件队列：`await()` 释放锁并挂起、进入条件队列，`signal()` 把节点从条件队列转移到同步队列等待重新拿锁，一个 Lock 可以有多个 Condition（生产者、消费者分开唤醒），而 `synchronized` 只有一个等待队列。\n\n为什么用 `park` 而不是一直自旋？自旋适合很短的临界区，长时间空转会浪费 CPU；`park/unpark` 基于**许可（permit）**机制，`unpark` 可以先于 `park` 调用，不会丢唤醒信号，且 `park` 可能虚假唤醒，所以判断条件要放在 `while` 循环里。",
+      "deep": [
+        {
+          "title": "acquire / release 的完整流程与节点状态",
+          "body": "独占模式获取（简化自 JDK 8 源码）：\n\n```java\npublic final void acquire(int arg) {\n    if (!tryAcquire(arg) &&\n        acquireQueued(addWaiter(Node.EXCLUSIVE), arg)) {\n        selfInterrupt();   // 恢复中断标记\n    }\n}\n\nfinal boolean acquireQueued(final Node node, int arg) {\n    boolean interrupted = false;\n    for (;;) {\n        final Node p = node.predecessor();\n        if (p == head && tryAcquire(arg)) {   // 只有前驱是 head 才再试一次\n            setHead(node);\n            p.next = null;                   // 断开旧 head，帮助 GC\n            return interrupted;\n        }\n        if (shouldParkAfterFailedAcquire(p, node) &&\n            parkAndCheckInterrupt()) {\n            interrupted = true;\n        }\n    }\n}\n```\n\n`shouldParkAfterFailedAcquire` 的逻辑：前驱状态是 `SIGNAL` 就返回 true 准备挂起；前驱是 `CANCELLED` 就跳过它；否则用 CAS 把前驱从 0 改成 `SIGNAL` 再自旋一次。也就是说**每个节点在挂起前，都会先把“请唤醒我”的责任托付给前驱**。\n\n| waitStatus | 值 | 含义 |\n|---|---|---|\n| `SIGNAL` | -1 | 后继节点需要被唤醒，当前节点释放时要 unpark 后继 |\n| `CANCELLED` | 1 | 节点因超时或中断取消等待 |\n| `CONDITION` | -2 | 节点在 Condition 条件队列中等待 |\n| `PROPAGATE` | -3 | 共享模式下释放需要向后传播 |\n\n`release` 成功后调用 `unparkSuccessor`：把 head 的 `waitStatus` 清 0，优先取 `head.next`，如果它为空或已取消，就从 tail 往前找第一个未取消的节点，然后 `LockSupport.unpark`。"
+        },
+        {
+          "title": "公平锁、非公平锁与重入：state 到底存了什么",
+          "body": "`ReentrantLock` 的同步器把 state 当作**持有计数**：\n\n```java\nprotected final boolean tryAcquire(int acquires) {\n    final Thread current = Thread.currentThread();\n    int c = getState();\n    if (c == 0) {\n        if (!hasQueuedPredecessors() &&          // 公平锁多这一句：队列有人就不抢\n            compareAndSetState(0, acquires)) {\n            setExclusiveOwnerThread(current);\n            return true;\n        }\n    } else if (current == getExclusiveOwnerThread()) {\n        int nextc = c + acquires;                // 重入：state 递增\n        if (nextc < 0) throw new Error(\"Maximum lock count exceeded\");\n        setState(nextc);\n        return true;\n    }\n    return false;\n}\n```\n\n非公平锁的 `lock()` 会先直接 `compareAndSetState(0, 1)` 抢一次，**即使队列里已经有线程在等**；这是“非公平”的由来，但减少了线程上下文切换，吞吐通常更高，代价是极端情况下队列中的线程可能长时间抢不到（饥饿）。公平锁每次都要 `hasQueuedPredecessors()`，严格 FIFO，吞吐较低。\n\n重入的释放：\n\n```java\nprotected final boolean tryRelease(int releases) {\n    int c = getState() - releases;\n    if (Thread.currentThread() != getExclusiveOwnerThread())\n        throw new IllegalMonitorStateException();\n    boolean free = false;\n    if (c == 0) {\n        free = true;\n        setExclusiveOwnerThread(null);   // 先清持有者，再 volatile 写 state\n    }\n    setState(c);\n    return free;                         // 只有减到 0 才通知后继\n}\n```\n\n所以同一线程 `lock()` 两次时 state 为 2，`unlock()` 一次后 state 为 1、仍然持有锁，再 `unlock()` 一次 state 归 0 才唤醒排队线程。`synchronized` 的可重入由 JVM 的 Monitor 计数器实现，道理相同。"
+        },
+        {
+          "title": "Condition 与共享模式：AQS 的另一半",
+          "body": "**Condition** 是 AQS 内部类 `ConditionObject`，每个条件变量维护一条**单向条件队列**。`await()` 的流程：先用 `fullyRelease` 释放锁（包括重入的全部次数）并唤醒同步队列后继 → 把当前线程包装成 `CONDITION` 状态的节点加入条件队列 → 挂起；被 `signal()` 唤醒后重新 `acquire` 拿锁，拿到才从 `await` 返回。`signal()` 要求当前线程持有锁，它把条件队列的头节点转移到同步队列（`transferForSignal`），等待时机成熟再由前驱唤醒。\n\n典型用法是生产者-消费者用两个 Condition：`notFull` 和 `notEmpty`，`put` 只在满时 await `notFull`，`take` 只在空时 await `notEmpty`，避免 `notifyAll` 把无关线程全部唤醒。\n\n**共享模式**用 `tryAcquireShared` 返回值表示剩余许可：负数表示失败，0 表示成功但没有剩余，正数表示成功且有剩余需要向后传播（`PROPAGATE`）。`Semaphore` 的 state 是许可数，`CountDownLatch` 的 state 是倒计数，`ReentrantReadWriteLock` 把 state 高 16 位当读锁计数、低 16 位当写锁计数。\n\n理解 AQS 后，JUC 里一大半类的源码都变成“同一个模板 + 不同的 tryXxx”，面试问到 `Semaphore`、`CountDownLatch`、`ReentrantReadWriteLock` 时都可以回到 state 的含义与共享/独占模式来回答。"
+        }
+      ],
+      "points": [
+        "AQS = volatile int state + FIFO 双向队列 + CAS + LockSupport.park/unpark，子类只重写 tryAcquire/tryRelease 等模板方法。",
+        "独占模式 state 表示持有状态；ReentrantLock 用 state 记录重入次数，exclusiveOwnerThread 记录持有者。",
+        "获取失败先入队，只有前驱是 head 时才再尝试；挂起前把前驱标记为 SIGNAL，释放时 unpark 后继。",
+        "公平锁先检查 hasQueuedPredecessors()；非公平锁直接 CAS 抢，吞吐高但可能插队与饥饿。",
+        "Condition 维护独立的条件队列，await 释放锁并挂起，signal 把节点转移到同步队列；一个锁可配多个 Condition。",
+        "共享模式用 tryAcquireShared/tryReleaseShared，Semaphore、CountDownLatch、ReadWriteLock 都基于它。",
+        "park/unpark 基于许可机制，unpark 可先于 park；park 可能虚假唤醒，条件判断必须放 while 循环。"
+      ],
+      "code": "// ===== 手写 MiniAQS 的核心骨架（对应 JDK 的 AbstractQueuedSynchronizer）=====\npublic abstract class MiniAQS {\n    private volatile int state;\n    private static final AtomicIntegerFieldUpdater<MiniAQS> STATE =\n            AtomicIntegerFieldUpdater.newUpdater(MiniAQS.class, \"state\");\n    private transient volatile Node head;   // 哨兵节点\n    private transient volatile Node tail;\n\n    protected boolean tryAcquire(int arg) { throw new UnsupportedOperationException(); }\n    protected boolean tryRelease(int arg) { throw new UnsupportedOperationException(); }\n    protected final boolean compareAndSetState(int expect, int update) {\n        return STATE.compareAndSet(this, expect, update);\n    }\n\n    public final void acquire(int arg) {\n        if (!tryAcquire(arg) && acquireQueued(addWaiter(), arg)) {\n            Thread.currentThread().interrupt();\n        }\n    }\n    public final boolean release(int arg) {\n        if (tryRelease(arg)) {\n            Node h = head;\n            if (h != null && h.waitStatus != 0) unparkSuccessor(h);\n            return true;\n        }\n        return false;\n    }\n    // 入队、自旋、park、unparkSuccessor 见 wheel/aqs/MiniAQS.java\n}\n\n// ===== 基于 MiniAQS 实现可重入锁 =====\nclass Sync extends MiniAQS {\n    protected boolean tryAcquire(int acquires) {\n        Thread current = Thread.currentThread();\n        int c = getState();\n        if (c == 0 && compareAndSetState(0, acquires)) {\n            setExclusiveOwnerThread(current);\n            return true;\n        }\n        if (current == getExclusiveOwnerThread()) {   // 重入\n            setState(c + acquires);\n            return true;\n        }\n        return false;\n    }\n    protected boolean tryRelease(int releases) {\n        int c = getState() - releases;\n        if (Thread.currentThread() != getExclusiveOwnerThread())\n            throw new IllegalMonitorStateException();\n        if (c == 0) setExclusiveOwnerThread(null);\n        setState(c);\n        return c == 0;\n    }\n}",
+      "pitfalls": [
+        "`lock()` 之后不把 `unlock()` 放进 `finally`：业务抛异常时锁永远不释放，后续线程全部阻塞。",
+        "用 `tryLock()` 抢锁后不判断返回值就直接 `unlock()`：没抢到锁却释放，抛 `IllegalMonitorStateException` 或误释放别人的锁。",
+        "以为 `ReentrantLock` 一定比 `synchronized` 快：JDK 6 之后 synchronized 有偏向锁/轻量级锁优化，无竞争时更轻量；需要超时、可中断、公平锁、多 Condition 时才用 ReentrantLock。",
+        "在 `await()` 的条件判断上写 `if` 而不是 `while`：`park` 可能虚假唤醒，被唤醒时条件可能仍不满足，必须 `while (!条件) condition.await();`。",
+        "调用 `signal()` 前没有持有对应的锁：`ConditionObject` 会检查 `isHeldExclusively()`，否则抛 `IllegalMonitorStateException`。",
+        "把 AQS 的 `state` 当成只属于独占模式：共享模式下 state 是许可数/计数，`tryAcquireShared` 返回负数、0、正数分别代表失败、成功无剩余、成功且有剩余需要传播。",
+        "高并发下用非公平锁又要求严格先来先得：非公平锁允许插队，排队线程可能饥饿；需要公平性时构造 `new ReentrantLock(true)`，但要接受吞吐下降。"
+      ],
+      "interview": [
+        {
+          "q": "AQS 的核心原理是什么？",
+          "a": "AQS 用一个 volatile int state 表示同步状态，一个 FIFO 双向队列存放等待线程（CLH 队列变体，head 为哨兵节点），配合 CAS 修改 state、LockSupport.park/unpark 阻塞唤醒。它用模板方法把通用排队逻辑做好，子类只重写 tryAcquire/tryRelease（独占）或 tryAcquireShared/tryReleaseShared（共享）来决定 state 的语义。获取失败的线程入队并在前驱是 head 时重试，否则标记前驱 SIGNAL 后 park；释放成功则 unpark 后继。"
+        },
+        {
+          "q": "ReentrantLock 的公平锁和非公平锁有什么区别？",
+          "a": "非公平锁在 lock() 时先直接 CAS 尝试把 state 从 0 改成 1，不管队列里是否已有线程等待，抢不到才入队，所以新来的线程可能插队，减少上下文切换、吞吐更高，但极端情况可能饥饿；公平锁的 tryAcquire 会先调用 hasQueuedPredecessors() 检查队列中是否有前驱，有就不抢，严格按 FIFO 获取，吞吐较低。默认是非公平锁。"
+        },
+        {
+          "q": "AQS 中节点有哪些等待状态？SIGNAL 有什么用？",
+          "a": "waitStatus 有 SIGNAL(-1)、CANCELLED(1)、CONDITION(-2)、PROPAGATE(-3) 和默认 0。SIGNAL 表示当前节点的后继需要被唤醒：一个线程在 park 之前会先把前驱的 waitStatus 设为 SIGNAL，这样前驱在释放锁时就知道要 unpark 后继，避免唤醒丢失；如果前驱已经取消则跳过它继续往前找。"
+        },
+        {
+          "q": "ReentrantLock 和 synchronized 有什么区别？怎么选？",
+          "a": "synchronized 是 JVM 内置关键字，自动加锁释放，支持可重入、非公平、锁升级优化，代码简洁；ReentrantLock 是 API 层面的显式锁，必须手动 unlock（放 finally），额外支持可中断获取 lockInterruptibly、超时 tryLock(timeout)、公平锁、多个 Condition 条件队列以及查询锁状态。一般优先 synchronized，需要这些高级特性时用 ReentrantLock。"
+        },
+        {
+          "q": "为什么 AQS 用 park/unpark 而不是让线程一直自旋？",
+          "a": "长时间自旋会持续占用 CPU，等待线程多时浪费严重。park/unpark 基于线程许可机制让线程真正挂起，不消耗 CPU；unpark 会先发放许可，即使先于 park 调用也不会丢失唤醒信号。AQS 只在“前驱是 head”时自旋重试一次 tryAcquire，仍失败就 park，兼顾了短临界区的低延迟和长等待的 CPU 友好。"
+        },
+        {
+          "q": "Condition 的 await/signal 和 Object 的 wait/notify 有什么区别？",
+          "a": "Condition 绑定在 Lock 上，一个 Lock 可以创建多个 Condition，实现分组唤醒（如生产者等 notFull、消费者等 notEmpty），而 synchronized 只有一个等待队列，notify 随机唤醒、notifyAll 全部唤醒。Condition.await 会释放锁并进入条件队列，signal 把节点转移到同步队列，被唤醒后还需重新竞争锁；wait/notify 必须在 synchronized 块内调用，否则抛 IllegalMonitorStateException。"
+        },
+        {
+          "q": "Semaphore 和 CountDownLatch 是怎么用 AQS 实现的？",
+          "a": "两者都用共享模式。Semaphore 把 state 当作许可数：acquire 调 tryAcquireShared 用 CAS 把 state 减 1，减到负数则入队等待；release 用 CAS 加 1 并传播唤醒。CountDownLatch 把 state 当倒计数：await 在 state 不为 0 时入队挂起，countDown 用 CAS 减 1，减到 0 时释放所有等待线程。区别是 Semaphore 的许可可反复获取释放，CountDownLatch 计数归零后不可重置。"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "关于 AQS 的 state，下列说法正确的是？",
+          "options": [
+            "state 只能表示 0 和 1",
+            "state 是 volatile int，通过 CAS 修改，具体含义由子类定义",
+            "state 保存在每个等待线程的 Node 中",
+            "state 只能由 AQS 内部修改，子类无法读取"
+          ],
+          "answer": 1,
+          "explain": "state 是 AQS 的 volatile int 同步状态，子类用 getState/setState/compareAndSetState 读写；ReentrantLock 用它记录重入次数，Semaphore 用它表示许可数，CountDownLatch 用它表示倒计数。"
+        },
+        {
+          "q": "ReentrantLock 非公平锁在 lock() 时的行为是？",
+          "options": [
+            "先检查队列有没有前驱，有则排队",
+            "直接 CAS 尝试把 state 从 0 改为 1，不管队列是否有人等待",
+            "必须先调用 hasQueuedPredecessors()",
+            "每次都会阻塞等待"
+          ],
+          "answer": 1,
+          "explain": "非公平锁在 lock() 时先直接 CAS 抢一次，即使队列里已有线程等待，抢不到才入队，因此可能插队；先检查 hasQueuedPredecessors() 是公平锁的做法。"
+        },
+        {
+          "q": "线程在 AQS 队列中准备 park 之前，通常会做什么？",
+          "options": [
+            "把前驱节点的 waitStatus 设置为 SIGNAL",
+            "把 head 指向自己",
+            "把 state 置为 1",
+            "调用 Thread.yield()"
+          ],
+          "answer": 0,
+          "explain": "shouldParkAfterFailedAcquire 会把前驱的 waitStatus 从 0 CAS 改成 SIGNAL，这样前驱在释放锁时会负责 unpark 后继节点；若前驱已取消则跳过它。"
         }
       ]
     },
@@ -972,6 +1339,119 @@
         }
       ]
     },
+    "spring-tx": {
+      "id": "spring-tx",
+      "title": "Spring 事务：传播行为与失效场景",
+      "tagline": "为什么加了 @Transactional 还是没有回滚",
+      "phase": "阶段三 · 工程与框架",
+      "tags": [
+        "Spring",
+        "事务"
+      ],
+      "demoKey": "tx",
+      "demoTitle": "实时演示：真实 H2 + Spring 代理，看回滚、REQUIRES_NEW 与自调用",
+      "project": "对应演示：TxDemoService + TxDemoController（Spring JDBC + H2）",
+      "concept": "事务解决的是“一组数据库操作要么全成功、要么全失败”，满足 **ACID**：原子性、一致性、隔离性、持久性。Spring 并不自己实现事务，而是对 JDBC 的 `Connection` 事务（`setAutoCommit(false)` → 执行 → `commit` / `rollback`）做**声明式封装**：核心接口是 `PlatformTransactionManager`，用 JDBC 时实现类为 `DataSourceTransactionManager`。\n\n`@Transactional` 生效靠的是 **AOP 代理**：Spring 为 Bean 创建代理对象（有接口默认 JDK 动态代理，Spring Boot 2.x 默认 `proxyTargetClass=true` 用 CGLIB），方法调用经过 `TransactionInterceptor`，在目标方法执行前开启事务、执行后提交、抛异常时回滚。事务连接通过 `TransactionSynchronizationManager` 绑定在 **ThreadLocal** 上，所以同一个事务里所有 DAO 拿到的是同一个 `Connection`。\n\n三个最常用的属性：\n\n- **rollbackFor**：默认只对 `RuntimeException` 和 `Error` 回滚，**受检异常默认提交**；要改就写 `@Transactional(rollbackFor = Exception.class)`。\n- **propagation（传播行为）**：`REQUIRED`（默认，有事务就加入、没有就新建）、`REQUIRES_NEW`（挂起外层事务，新建一个独立事务，内外互不影响）、`NESTED`（保存点，外层回滚会带着内层回滚）、`SUPPORTS`、`NOT_SUPPORTED`、`MANDATORY`、`NEVER`。\n- **isolation（隔离级别）**：`DEFAULT`、`READ_UNCOMMITTED`、`READ_COMMITTED`、`REPEATABLE_READ`、`SERIALIZABLE`，分别对应脏读、不可重复读、幻读的取舍。\n\n最常见的“事务失效”原因：**同类内部 this 调用**（不经过代理）、方法不是 `public`、类是 `final` 或方法是 `static`/`final`（CGLIB 无法重写）、对象不是 Spring 管理的 Bean（自己 `new` 的）、异常被 `try-catch` 吞掉、抛的是受检异常却没配 `rollbackFor`、在子线程里执行（ThreadLocal 不跨线程）、数据库引擎不支持事务（如 MySQL 的 MyISAM）。另外**长事务**会长时间占用连接和行锁、回滚代价大，事务里不要做 RPC、HTTP、发 MQ 或大批量循环。",
+      "deep": [
+        {
+          "title": "自调用为什么失效：代理对象与原始对象不是同一个",
+          "body": "Spring 的事务增强发生在代理对象上，只有**从代理进入**的调用才会被 `TransactionInterceptor` 拦截：\n\n```java\n@Service\npublic class OrderService {\n    public void outer() {\n        this.inner();       // this 是原始对象，不是代理，注解不生效\n    }\n\n    @Transactional\n    public void inner() {\n        jdbc.update(\"insert into tx_account(name) values ('A')\");\n        throw new RuntimeException(\"模拟业务异常\");\n    }\n}\n```\n\n调用 `orderService.outer()` 时，代理只看到 `outer()` 上没有 `@Transactional`，直接放行；进入原始对象后 `this.inner()` 绕过了代理，`inner()` 上的注解被完全忽略，每条 SQL 在自动提交模式下各自提交，异常抛出后数据仍然留在库里。\n\n正确的写法有三种：\n\n1. **拆到另一个 Bean**：`outer` 调用注入的 `InnerService.inner()`，走对方的代理；\n2. **注入自身代理**：`@Autowired @Lazy private OrderService self;` 然后 `self.inner()`；\n3. **编程式事务**：注入 `TransactionTemplate`，`template.execute(status -> { ... })`，不依赖代理，最不容易踩坑。\n\n同理，`private` 方法（CGLIB 无法重写）、`final` 类/方法、`static` 方法上的 `@Transactional` 都不会生效；单元测试里直接 `new` 出来的对象也不会有事务。演示中“自调用”场景会真实插入一行然后抛异常，最终数据仍在表中，而普通 `@Transactional` 场景则回滚为空。"
+        },
+        {
+          "title": "七种传播行为与 REQUIRED vs REQUIRES_NEW 的真实数据",
+          "body": "| 传播行为 | 外层有事务时 | 外层无事务时 | 典型用途 |\n|---|---|---|---|\n| `REQUIRED` | 加入外层事务 | 新建事务 | 默认，绝大多数业务 |\n| `REQUIRES_NEW` | 挂起外层，新建独立事务 | 新建事务 | 日志、消息记录，外层回滚也不影响它 |\n| `NESTED` | 在外层里建保存点 | 新建事务 | 部分失败可回滚到保存点 |\n| `SUPPORTS` | 加入外层 | 以非事务方式执行 | 查询方法 |\n| `NOT_SUPPORTED` | 挂起外层 | 非事务执行 | 耗时的非事务操作 |\n| `MANDATORY` | 加入外层 | 抛异常 | 必须在事务中调用 |\n| `NEVER` | 抛异常 | 非事务执行 | 禁止在事务中调用 |\n\n演示里的场景是：外层 `REQUIRED` 先插入 `A-outer`，再调用另一个 Bean 的 `REQUIRES_NEW` 方法插入 `B-inner`，内层正常提交，然后外层抛异常回滚。结果表里**只剩 `B-inner`**——内层事务已经独立提交，不受外层回滚影响。如果内层改成 `REQUIRED`，它就加入外层事务，外层回滚时 `A`、`B` 一起消失。\n\n还有一个容易忽略的坑：外层 `REQUIRED` 调用内层 `REQUIRED`，内层抛出 `RuntimeException` 后**被外层 `catch` 住并继续提交**。此时内层代理已经把共享事务标记为 **rollback-only**，外层提交时会抛 `UnexpectedRollbackException: Transaction rolled back because it has been marked as rollback-only`，数据全部回滚。若希望“内层失败不影响外层”，应改用 `REQUIRES_NEW` 或 `NESTED`；若希望一起回滚，就不要吞掉异常。"
+        },
+        {
+          "title": "隔离级别、MVCC 与长事务：事务不是免费的",
+          "body": "| 隔离级别 | 脏读 | 不可重复读 | 幻读 | 说明 |\n|---|---|---|---|---|\n| `READ_UNCOMMITTED` | 可能 | 可能 | 可能 | 几乎不用 |\n| `READ_COMMITTED` | 否 | 可能 | 可能 | Oracle、PostgreSQL 默认 |\n| `REPEATABLE_READ` | 否 | 否 | InnoDB 靠 MVCC + 间隙锁基本避免 | MySQL 默认 |\n| `SERIALIZABLE` | 否 | 否 | 否 | 串行执行，并发最低 |\n\nInnoDB 在 `REPEATABLE_READ` 下通过 **MVCC**（每行隐藏的 `trx_id` + undo log + ReadView）实现一致性读：普通 `SELECT` 不加锁，读的是事务开始时的快照；`UPDATE`/`DELETE`/`SELECT ... FOR UPDATE` 走当前读并加锁。Spring 的 `isolation` 最终会映射成 `Connection.setTransactionIsolation`，所以效果取决于数据库和存储引擎——MyISAM 根本不支持事务，配了也白配。\n\n**长事务的危害**：长时间占用数据库连接（连接池耗尽）、持有行锁/间隙锁导致其他事务阻塞或死锁、undo log 膨胀、回滚耗时长。实践原则：\n\n- `@Transactional` 只加在 Service 的写方法上，事务里只做数据库操作；\n- 发 MQ、调 RPC、发短信、写缓存放到事务**提交之后**：用 `TransactionSynchronizationManager.registerSynchronization` 的 `afterCommit`，或 `@TransactionalEventListener(phase = AFTER_COMMIT)`；\n- 大事务拆小：分批处理、异步化、把只读查询移出事务；\n- 给事务设置 `timeout`，避免慢 SQL 拖垮连接池。"
+        }
+      ],
+      "points": [
+        "`@Transactional` 基于 AOP 代理 + ThreadLocal 绑定 Connection；只有经过代理的调用才生效。",
+        "默认只对 RuntimeException 和 Error 回滚，受检异常默认提交，需要 `rollbackFor = Exception.class`。",
+        "REQUIRED 加入现有事务（外层回滚会一起回滚）；REQUIRES_NEW 挂起外层新建独立事务，内层提交后不受外层回滚影响。",
+        "REQUIRED 内层抛异常被外层 catch 后，共享事务已被标记 rollback-only，外层提交会抛 UnexpectedRollbackException。",
+        "自调用、private/final/static 方法、非 Spring Bean、异常被吞、子线程都会让事务失效。",
+        "隔离级别映射到数据库，MySQL InnoDB 默认 REPEATABLE_READ 靠 MVCC + 间隙锁实现；MyISAM 不支持事务。",
+        "长事务占用连接和锁，RPC、MQ、缓存操作应放到事务提交之后（afterCommit / AFTER_COMMIT 事件）。"
+      ],
+      "code": "// 1. 默认只回滚 RuntimeException / Error\n@Transactional\npublic void createOrder() {\n    orderMapper.insert(order);\n    throw new RuntimeException(\"库存不足\");   // 回滚\n}\n\n// 2. 受检异常要显式指定 rollbackFor\n@Transactional(rollbackFor = Exception.class)\npublic void importFile() throws IOException {\n    orderMapper.insert(order);\n    throw new IOException(\"文件格式错误\");      // 不配 rollbackFor 会提交\n}\n\n// 3. REQUIRES_NEW：内层独立事务，外层回滚不影响它\n@Service\npublic class InnerService {\n    @Transactional(propagation = Propagation.REQUIRES_NEW)\n    public void recordLog(String msg) { logMapper.insert(msg); }\n}\n\n@Transactional\npublic void outer() {\n    orderMapper.insert(order);\n    innerService.recordLog(\"下单\");   // 另一个 Bean，经过代理\n    throw new RuntimeException(\"外层失败\"); // 只回滚 order，日志保留\n}\n\n// 4. 事务提交后再做副作用（发 MQ、写缓存）\nTransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {\n    @Override public void afterCommit() { mqProducer.send(event); }\n});\n\n// 5. 编程式事务：不依赖代理，自调用也不会失效\ntransactionTemplate.execute(status -> {\n    orderMapper.insert(order);\n    return null;\n});",
+      "pitfalls": [
+        "同类内部 `this.method()` 调用 `@Transactional` 方法：不经过代理，事务不生效，应拆到另一个 Bean、注入自身代理或改用 `TransactionTemplate`。",
+        "`@Transactional` 加在 `private`、`final`、`static` 方法或 `final` 类上：CGLIB/JDK 代理无法拦截或重写，注解被静默忽略。",
+        "方法里 `try-catch` 把异常吞掉不再抛出：事务拦截器感知不到异常，照常提交；需要回滚时要么重新抛出，要么 `TransactionAspectSupport.currentTransactionStatus().setRollbackOnly()`。",
+        "抛出受检异常却没配 `rollbackFor`：默认只回滚运行时异常，`IOException` 等受检异常会导致事务提交。",
+        "在外层 `REQUIRED` 里 `catch` 内层 `REQUIRED` 抛出的异常后继续提交：共享事务已被标记 rollback-only，最终抛 `UnexpectedRollbackException` 且全部回滚。",
+        "在事务方法里开子线程做数据库操作：ThreadLocal 中的连接不跨线程，子线程是独立的新连接、新事务，外层回滚管不到它。",
+        "在事务中调用 RPC、发 MQ、写 Redis：外部系统无法随数据库一起回滚，应放到 `afterCommit` 或 `@TransactionalEventListener(AFTER_COMMIT)` 中，并配合本地消息表保证可靠。",
+        "把 `@Transactional` 标在 Controller 或大方法上：事务范围过大导致长事务、连接池耗尽、锁等待；事务应只包住数据库写操作。"
+      ],
+      "interview": [
+        {
+          "q": "@Transactional 是怎么生效的？",
+          "a": "Spring 启动时扫描到 @Transactional 方法，会用 AOP 为目标 Bean 创建代理（有接口默认 JDK 动态代理，Spring Boot 2.x 默认 CGLIB）。调用经过代理时，TransactionInterceptor 通过 PlatformTransactionManager（JDBC 下是 DataSourceTransactionManager）开启事务，把 Connection 绑定到 ThreadLocal；方法正常返回则提交，抛出符合条件的异常则回滚。所以只有经过代理的调用才会生效。"
+        },
+        {
+          "q": "@Transactional 在哪些情况下会失效？",
+          "a": "常见的有：同类内部 this 调用（不经过代理）、private/final/static 方法或 final 类、对象不是 Spring Bean（自己 new）、异常被 try-catch 吞掉、抛受检异常未配 rollbackFor、子线程中执行（ThreadLocal 不跨线程）、传播行为配错、数据库引擎不支持事务（MyISAM）。排查时先确认调用是否经过代理，再看异常类型和是否被吞。"
+        },
+        {
+          "q": "REQUIRED 和 REQUIRES_NEW 有什么区别？",
+          "a": "REQUIRED 是默认行为：当前有事务就加入，没有就新建，内外层共用同一个物理事务，外层回滚内层也回滚。REQUIRES_NEW 会挂起外层事务、新建一个独立事务，内层提交后即使外层回滚也不受影响，适合记录日志、消息等不想被外层失败牵连的操作。代价是占用两个数据库连接，高并发下要注意连接池。"
+        },
+        {
+          "q": "为什么内层 REQUIRED 抛异常被外层 catch 后，外层提交会抛 UnexpectedRollbackException？",
+          "a": "内层方法加入的是同一个事务，它抛出 RuntimeException 时内层代理会调用 rollback 把共享事务标记为 rollback-only；外层 catch 住异常后尝试提交，事务管理器发现只读标记已变为 rollback-only，不能提交，于是抛 UnexpectedRollbackException 并整体回滚。解决方式是不要吞异常，或内层改用 REQUIRES_NEW/NESTED。"
+        },
+        {
+          "q": "默认对哪些异常回滚？受检异常怎么处理？",
+          "a": "默认只对 RuntimeException 和 Error 回滚，受检异常（Exception 的非运行时子类，如 IOException）不会触发回滚，事务照常提交。需要受检异常也回滚时配置 @Transactional(rollbackFor = Exception.class)，或在 catch 中手动 setRollbackOnly。"
+        },
+        {
+          "q": "Spring 事务的隔离级别有哪些？MySQL 默认是哪个？",
+          "a": "有 DEFAULT（跟数据库一致）、READ_UNCOMMITTED、READ_COMMITTED、REPEATABLE_READ、SERIALIZABLE。MySQL InnoDB 默认是 REPEATABLE_READ，通过 MVCC 的一致性读 + 间隙锁避免幻读；Oracle、PostgreSQL 默认 READ_COMMITTED。Spring 的隔离级别最终映射到 JDBC Connection 的 setTransactionIsolation，效果由数据库和存储引擎决定。"
+        },
+        {
+          "q": "事务里发 MQ 消息或调 RPC 有什么问题？怎么解决？",
+          "a": "数据库事务只能回滚数据库操作，MQ 和 RPC 是外部系统，事务回滚时消息已经发出无法撤回，会出现“消息发了但数据回滚了”或“数据提交了但消息没发”。做法是把副作用放到事务提交之后（TransactionSynchronization.afterCommit 或 @TransactionalEventListener(AFTER_COMMIT)），并配合本地消息表、事务消息或定时补偿保证最终一致。"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "一个 `@Transactional` 方法先插入一条记录，然后抛出 `IOException`（受检异常），默认情况下会怎样？",
+          "options": [
+            "回滚，因为方法抛出了异常",
+            "提交，因为默认只对 RuntimeException 和 Error 回滚",
+            "编译错误",
+            "先回滚再重试"
+          ],
+          "answer": 1,
+          "explain": "Spring 默认只在抛出 RuntimeException 或 Error 时回滚，受检异常默认提交；需要回滚应配置 @Transactional(rollbackFor = Exception.class)。"
+        },
+        {
+          "q": "外层事务（REQUIRED）调用另一个 Bean 的 REQUIRES_NEW 方法插入 B，内层成功提交后外层抛异常回滚，B 会怎样？",
+          "options": [
+            "一起回滚",
+            "保留在数据库中，因为内层是独立事务已提交",
+            "抛 UnexpectedRollbackException",
+            "取决于隔离级别"
+          ],
+          "answer": 1,
+          "explain": "REQUIRES_NEW 会挂起外层、新建独立事务，内层提交后不受外层回滚影响，所以 B 保留，外层的其他操作回滚。"
+        },
+        {
+          "q": "下列哪种情况 `@Transactional` 不会生效？",
+          "options": [
+            "通过注入的代理调用另一个 Bean 的 @Transactional 方法",
+            "同一个类中 outer() 用 this.inner() 调用 @Transactional 的 inner()",
+            "public 方法通过接口代理调用",
+            "用 TransactionTemplate 编程式开启事务"
+          ],
+          "answer": 1,
+          "explain": "this 调用不经过代理，事务拦截器无法介入，注解不生效；跨 Bean 调用、代理调用和 TransactionTemplate 都能正常开启事务。"
+        }
+      ]
+    },
     "ioc-circular": {
       "id": "ioc-circular",
       "title": "Spring IoC、AOP 与循环依赖",
@@ -1193,6 +1673,230 @@
           ],
           "answer": 1,
           "explain": "ZSET 滑动窗口的内存是 O(limit)，且每次请求都要执行 ZREMRANGEBYSCORE、ZCARD、ZADD 等操作。5000 QPS、阈值几百时，内存和 Redis 请求量都很可观，应改用滑动窗口计数或令牌桶（状态 O(1)）并在本地做一层预限流。"
+        }
+      ]
+    },
+    "redis": {
+      "id": "redis",
+      "title": "Redis 缓存：穿透、击穿与雪崩",
+      "tagline": "数据库前面的那道墙，是怎么被击穿的",
+      "phase": "阶段四 · 实战与冲刺",
+      "tags": [
+        "Redis",
+        "缓存"
+      ],
+      "demoKey": "redis",
+      "demoTitle": "实时演示：内存模拟 Redis，观察三种缓存故障与防护效果",
+      "project": "对应子项目：wheel/cache/MiniCache 与 MiniBloomFilter",
+      "concept": "缓存的本质是用内存换数据库：把热点数据放在 Redis，读请求先查缓存、未命中再查数据库并回写，即 **Cache-Aside（旁路缓存）** 模式。它把数据库的读压力挡在 Redis 之后，但也引入了三个经典问题。\n\n**缓存穿透**：查询**根本不存在的数据**（如不存在的商品 ID、恶意构造的随机 ID），缓存和数据库都没有，每次请求都落到数据库。防护手段：缓存空值（短 TTL，如 60 秒）、**布隆过滤器**在入口直接拦截一定不存在的 key、参数合法性校验与限流。\n\n**缓存击穿**：**单个热点 key 过期**的瞬间，大量并发请求同时未命中，全部涌向数据库。防护手段：**互斥重建**（只让一个线程查库重建，其余线程等待后重读缓存）、**逻辑过期**（value 里存过期时间，物理上不设 TTL，过期后返回旧值并异步重建），以及热点 key 永不过期 + 后台刷新。\n\n**缓存雪崩**：**大量 key 在同一时刻过期**，或 Redis 集群整体宕机，流量全部压到数据库。防护手段：TTL 加随机抖动、多级缓存（本地 Caffeine + Redis）、Redis 高可用（主从 + 哨兵/集群）、限流熔断降级、缓存预热。\n\nRedis 侧还要掌握：五种基本类型（String、Hash、List、Set、ZSet）与底层编码（SDS、listpack/ziplist、quicklist、hashtable、skiplist、intset）、过期删除策略（惰性删除 + 定期删除）与内存淘汰策略（`allkeys-lru`、`allkeys-lfu`、`volatile-ttl` 等 8 种）、持久化（RDB 快照与 AOF 追加日志，4.0 起混合持久化）。\n\n缓存与数据库的**一致性**：旁路缓存下推荐“**先更新数据库，再删除缓存**”（Cache Aside），配合重试、延迟双删或订阅 binlog（Canal）异步删除；分布式锁用 `SET key value NX PX` 加过期时间，value 放唯一标识，释放时用 Lua 比较后删除，防止误删别人的锁。",
+      "deep": [
+        {
+          "title": "五种数据类型与底层编码、过期与淘汰",
+          "body": "| 类型 | 典型场景 | 底层编码（Redis 7） |\n|---|---|---|\n| String | 缓存对象、计数器（INCR）、分布式锁 | int / embstr / raw（SDS 动态字符串） |\n| Hash | 对象字段、购物车 | listpack（小）/ hashtable（大） |\n| List | 简单消息队列、最新列表 | quicklist（listpack 组成的双向链表） |\n| Set | 去重、共同好友、抽奖 | intset / listpack / hashtable |\n| ZSet | 排行榜、延时队列、滑动窗口限流 | listpack / skiplist + hashtable |\n\nRedis 是单线程执行命令（6.0 起网络 I/O 多线程，命令执行仍是单线程），所以单条命令天然原子，但“读-改-写”多条命令需要 Lua 脚本或 `MULTI/EXEC` 事务。\n\n**过期删除**采用两种策略组合：**惰性删除**（访问 key 时才检查是否过期，过期则删并返回空）+ **定期删除**（每 100ms 随机抽查一部分设置了过期时间的 key，删除其中已过期的）。它不保证过期 key 立刻被清理，所以内存可能短暂高于预期。\n\n**内存淘汰**在内存达到 `maxmemory` 时触发，共 8 种策略：`noeviction`（默认，写入报错）、`allkeys-lru`、`allkeys-lfu`、`allkeys-random`、`volatile-lru`、`volatile-lfu`、`volatile-random`、`volatile-ttl`。缓存场景最常用 `allkeys-lru` 或 `allkeys-lfu`（LFU 按访问频率淘汰，适合有明显冷热差异的数据）；如果 Redis 同时存了不能丢的数据，用 `volatile-*` 只淘汰带过期时间的 key。"
+        },
+        {
+          "title": "穿透、击穿、雪崩：区别与各自的解法",
+          "body": "| 问题 | 触发条件 | 请求特征 | 核心解法 |\n|---|---|---|---|\n| 穿透 | 数据本身不存在 | 大量请求查不存在的 key | 缓存空值 + 布隆过滤器 + 参数校验 |\n| 击穿 | 单个热点 key 过期 | 大量请求同时查同一个 key | 互斥重建 / 逻辑过期 / 热点永不过期 |\n| 雪崩 | 大量 key 同时过期或 Redis 宕机 | 大面积未命中 | TTL 随机抖动 + 多级缓存 + 高可用 + 限流降级 |\n\n**布隆过滤器**：一个位数组 + k 个哈希函数。添加元素时把 k 个位置置 1；查询时若有一个位置为 0 则**一定不存在**，全为 1 则**可能存在**（有误判率，可通过增大位数组或调整 k 降低）。它空间极小（1 亿元素约几十 MB）、不支持删除（可用计数布隆或布谷鸟过滤器），适合放在 Redis 前面挡掉绝大多数不存在的查询。\n\n**互斥重建**的关键是“双重检查 + 分布式锁”：未命中后先抢锁（`SET lock NX PX 3000`），抢到的线程再查一次缓存、查库、写缓存、释放锁；没抢到的线程短暂 sleep 后重读缓存。注意锁要设过期时间防止持锁线程崩溃导致死锁，等待方要有超时降级，不能无限等。\n\n**逻辑过期**：value 写成 `{data, expireAt}`，Redis 层面不设 TTL，读到 `expireAt` 已过时，用 CAS/`SETNX` 抢到重建权的线程去查库并更新缓存，其他线程直接返回旧数据。它保证高并发下永远有响应，代价是短时间读到旧值，适合秒杀商品详情这类“稍旧一点可以接受”的热点数据。\n\n演示里用 `MiniCache` 模拟 Redis（支持 TTL、命中/未命中统计），用带延迟的模拟数据库统计**真实回源次数**：无防护时 60 个并发请求全部打到数据库；加互斥重建或逻辑过期后回源降到 1 次；雪崩场景下 TTL 加随机抖动后同一时刻的过期 key 数量明显下降。"
+        },
+        {
+          "title": "缓存一致性、分布式锁与热 key / 大 key",
+          "body": "**先更新数据库还是先删缓存？** 推荐 **先更新 DB，再删除缓存**（Cache Aside）。如果先删缓存再更新 DB，删完到更新完之间读请求会把旧值重新加载进缓存，导致长期不一致；先更新 DB 再删缓存，只有“读请求恰好在更新前查库、更新后写缓存”这个极小窗口会不一致，概率很低，可以用**延迟双删**（更新后延迟几百毫秒再删一次）或订阅 binlog 异步删除兜底。为什么不“更新缓存”？因为写多读少时更新缓存浪费计算，且并发更新可能用旧值覆盖新值。删除失败要重试（消息队列 / 本地重试表）。\n\n**分布式锁**：\n\n```java\n// 加锁：NX 互斥 + PX 过期防死锁 + 唯一 value 标识持有者\nString token = UUID.randomUUID().toString();\nBoolean ok = redisTemplate.opsForValue()\n        .setIfAbsent(\"lock:order:\" + id, token, 10, TimeUnit.SECONDS);\n// 释放：用 Lua 比较 value 再删除，避免锁过期后误删别人的锁\nString script = \"if redis.call('get', KEYS[1]) == ARGV[1] then \" +\n                \"return redis.call('del', KEYS[1]) else return 0 end\";\n```\n\n生产环境直接用 **Redisson**：可重入（Hash 记录持有线程与重入次数）、**看门狗**自动续期（默认 30 秒锁，后台每 10 秒续到 30 秒）、支持 `tryLock` 等待与公平锁。\n\n**热 key**：单个 key 访问量极高，打满某个分片。解法：本地缓存 + 随机过期、key 打散（加随机后缀分片存储）、读写分离、单独部署热点集群。**大 key**：一个 String 几 MB 或 Hash/List 有几十万元素，会导致网络阻塞、删除卡顿、集群倾斜。解法：拆分成多个小 key、按字段存 Hash、用 `UNLINK` 异步删除、`SCAN` 代替 `KEYS`。"
+        }
+      ],
+      "points": [
+        "缓存穿透 = 查不存在的数据：缓存空值、布隆过滤器、参数校验与限流。",
+        "缓存击穿 = 单个热点 key 过期：互斥重建、逻辑过期、热点永不过期。",
+        "缓存雪崩 = 大量 key 同时过期或 Redis 宕机：TTL 随机抖动、多级缓存、高可用、限流降级。",
+        "布隆过滤器判断“不存在”一定准确，判断“存在”有误判率，且标准实现不支持删除。",
+        "过期删除 = 惰性删除 + 定期删除；内存淘汰有 8 种策略，缓存常用 allkeys-lru / allkeys-lfu。",
+        "旁路缓存推荐先更新数据库再删除缓存，配合延迟双删或 binlog 订阅兜底。",
+        "分布式锁 = SET NX PX + 唯一 value + Lua 释放；生产用 Redisson（可重入、看门狗续期）。",
+        "热 key 用本地缓存 / key 打散 / 热点集群；大 key 要拆分、UNLINK 删除、用 SCAN 代替 KEYS。"
+      ],
+      "code": "-- 1. 缓存空值防穿透（伪代码）\n-- GET product:9999  ->  miss\n-- 查 DB 为空 -> SET product:9999 \"\" EX 60  （空值短 TTL）\n\n-- 2. 互斥重建防击穿：只让一个线程回源\n-- SET lock:product:1 <uuid> NX PX 3000\n-- 抢到锁 -> 再查一次缓存 -> 查 DB -> SET 缓存 -> Lua 释放锁\n-- 没抢到 -> sleep 50ms 后重读缓存\n\n-- 3. Lua 释放分布式锁（比较 value 再删，防误删）\nif redis.call('get', KEYS[1]) == ARGV[1] then\n    return redis.call('del', KEYS[1])\nelse\n    return 0\nend\n\n-- 4. 缓存雪崩：TTL 加随机抖动\n-- expire = 3600 + random(0, 600)\n\n-- 5. 热 key 打散\n-- 把 product:1 复制成 product:1#0 ~ product:1#3，请求随机读一个分片",
+      "pitfalls": [
+        "缓存和数据库双写时先删缓存再更新数据库：并发读会把旧值重新加载进缓存，导致长期不一致；应改为先更新数据库再删除缓存，并配合延迟双删或 binlog 订阅。",
+        "用布隆过滤器判断“存在”就直接放行：布隆过滤器有误判率，只能说“一定不存在”或“可能存在”，最终仍需查缓存/数据库确认。",
+        "互斥重建的锁不设过期时间：持锁线程宕机后锁永不释放，其他线程全部卡死；锁要设 PX，等待方要设超时降级。",
+        "所有 key 用同一个固定 TTL：同一批预热的缓存会在同一秒集体过期，形成雪崩；TTL 要加随机抖动，热点数据可逻辑过期。",
+        "分布式锁释放时不校验持有者：直接 DEL 可能把锁过期后别人刚加的锁删掉；要用唯一 value + Lua 比较后删除。",
+        "用 `KEYS *` 或 `FLUSHALL` 处理线上 Redis：`KEYS` 会阻塞单线程的 Redis，应使用 `SCAN` 渐进遍历；大 key 用 `UNLINK` 异步删除。",
+        "把 Redis 当数据库用且不做持久化/高可用：缓存挂了会直接打穿到数据库，需要主从 + 哨兵/集群，并做好限流熔断降级。",
+        "逻辑过期返回旧值却不限制重建频率：过期后每个请求都去抢重建，依然可能压垮数据库；必须用 CAS/SETNX 保证只有一个线程重建。"
+      ],
+      "interview": [
+        {
+          "q": "缓存穿透、击穿、雪崩分别是什么？怎么解决？",
+          "a": "穿透是查询不存在的数据，缓存和数据库都没有，请求全部落到数据库，解法是缓存空值、布隆过滤器、参数校验；击穿是单个热点 key 过期瞬间大量并发同时回源，解法是互斥重建、逻辑过期、热点永不过期；雪崩是大量 key 同时过期或 Redis 宕机导致大面积回源，解法是 TTL 加随机抖动、多级缓存、Redis 高可用、限流熔断降级。"
+        },
+        {
+          "q": "布隆过滤器的原理是什么？有什么优缺点？",
+          "a": "布隆过滤器由一个位数组和 k 个哈希函数组成。添加元素时把 k 个哈希位置 1；查询时只要有一位是 0 就一定不存在，全是 1 则可能存在（存在误判）。优点是空间效率极高、查询 O(k)；缺点是有误判率、标准实现不支持删除、不能获取元素本身。它适合放在缓存前拦截不存在的 key，误判率可通过增大位数组和调整 k 控制。"
+        },
+        {
+          "q": "缓存和数据库怎么保证一致性？",
+          "a": "常用 Cache Aside 模式：读时先查缓存，未命中查数据库并回写；写时先更新数据库，再删除缓存。先删缓存再更新数据库会在并发读下把旧值写回缓存，所以不推荐。删除缓存失败可以用消息队列重试、延迟双删或订阅 binlog（Canal）异步删除。强一致场景可加分布式锁串行化，或直接读数据库；缓存本质上是最终一致，要接受短暂不一致。"
+        },
+        {
+          "q": "Redis 分布式锁怎么实现？有什么坑？",
+          "a": "用 SET key value NX PX 加锁：NX 保证互斥，PX 设过期时间防止持锁者宕机导致死锁，value 放唯一标识（如 UUID + 线程 ID）。释放时用 Lua 先比较 value 再 DEL，避免锁过期后误删别人的锁。坑包括：锁过期但业务没执行完（需要看门狗续期）、主从切换丢锁（Redisson 的 RedLock 或接受概率）、不可重入（Redisson 用 Hash 实现重入）。生产一般直接用 Redisson。"
+        },
+        {
+          "q": "Redis 的过期删除策略和内存淘汰策略有哪些？",
+          "a": "过期删除是惰性删除（访问时检查并删除过期 key）加定期删除（定期随机抽查带过期时间的 key 删除）。内存达到 maxmemory 时触发淘汰，8 种策略：noeviction、allkeys-lru、allkeys-lfu、allkeys-random、volatile-lru、volatile-lfu、volatile-random、volatile-ttl。纯缓存场景常用 allkeys-lru 或 allkeys-lfu；如果同一实例存了不能丢的数据，用 volatile-* 只淘汰设置了过期时间的 key。"
+        },
+        {
+          "q": "什么是热 key 和大 key？怎么处理？",
+          "a": "热 key 是单个 key 访问量极高，可能打满所在分片的 CPU/网络；处理方式是本地缓存（Caffeine 短 TTL）、key 加随机后缀打散成多个分片、读写分离、热点 key 单独放独立集群。大 key 是 value 过大（String 几 MB）或集合元素过多（几十万），会造成网络阻塞、删除卡顿、集群内存倾斜；处理方式是拆分 key、按字段拆成 Hash、用 UNLINK 异步删除、用 SCAN 渐进遍历而不是 KEYS。"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "大量请求查询一个根本不存在的商品 ID，缓存和数据库都没有数据，这属于什么问题？",
+          "options": [
+            "缓存击穿",
+            "缓存穿透",
+            "缓存雪崩",
+            "缓存预热"
+          ],
+          "answer": 1,
+          "explain": "查询不存在的数据导致每次都穿透缓存打到数据库，是缓存穿透；击穿是热点 key 过期，雪崩是大量 key 同时过期或缓存宕机。"
+        },
+        {
+          "q": "下面哪种做法最能防止单个热点 key 过期瞬间大量请求回源数据库？",
+          "options": [
+            "给所有 key 设置相同的 TTL",
+            "使用互斥重建或逻辑过期",
+            "把 Redis 换成 Memcached",
+            "增大数据库连接池"
+          ],
+          "answer": 1,
+          "explain": "互斥重建保证只有一个线程查库重建，其他线程等待后重读缓存；逻辑过期返回旧值并异步重建。相同 TTL 会加剧雪崩，增大连接池只是延后崩溃。"
+        },
+        {
+          "q": "关于布隆过滤器，下列说法正确的是？",
+          "options": [
+            "判断元素不存在时一定准确，判断存在时可能有误判",
+            "判断元素存在时一定准确，判断不存在时可能有误判",
+            "完全准确且支持删除",
+            "只能用于字符串去重，不能拦截缓存穿透"
+          ],
+          "answer": 0,
+          "explain": "布隆过滤器说“不存在”一定不存在（有 0 位），说“存在”可能误判（多个元素哈希碰撞导致全为 1）；标准实现不支持删除，常用于缓存穿透拦截。"
+        }
+      ]
+    },
+    "mq": {
+      "id": "mq",
+      "title": "消息队列：削峰、可靠投递与幂等消费",
+      "tagline": "消息丢了、重复了、堆积了，分别怎么兜底",
+      "phase": "阶段四 · 实战与冲刺",
+      "tags": [
+        "消息队列",
+        "分布式"
+      ],
+      "demoKey": "mq",
+      "demoTitle": "实时演示：内存消息代理，观察失败重试、死信队列与幂等去重",
+      "project": "对应子项目：wheel/mq/MiniBroker 与 MqDemoController",
+      "concept": "消息队列（MQ）在系统里承担三个角色：**解耦**（生产者只管发消息，下游按需订阅）、**异步**（把发短信、写积分、生成报表等慢操作移出主链路，缩短响应时间）、**削峰填谷**（秒杀流量瞬间打进来，先写队列，下游按自己的处理能力慢慢消费）。代价是系统复杂度上升：要处理**消息丢失、重复消费、顺序、堆积**这几类问题。\n\n**消息丢失**可能发生在三个环节：\n\n1. **生产者 → Broker**：网络抖动、Broker 未落盘。解决：RabbitMQ 开启 publisher confirm / return，Kafka 用 `acks=all` + 重试，RocketMQ 用同步发送 + 事务消息；\n2. **Broker 存储**：Broker 宕机丢消息。解决：持久化（durable 队列 + 消息持久化）、多副本（Kafka `replication.factor ≥ 2`、`min.insync.replicas ≥ 2`）；\n3. **Broker → 消费者**：消费成功但还没处理完就 ack、或处理失败自动 ack 丢消息。解决：**关闭自动 ack，处理成功后手动 ack**，失败进入重试。\n\n**重复消费**几乎不可避免（At least once 是常态：消费者处理成功但 ack 前宕机，消息会被重投）。所以消费端必须**幂等**：用消息 ID / 业务唯一键做去重表或唯一索引，`INSERT IGNORE` 或 `ON DUPLICATE KEY`；或者用状态机 CAS（`UPDATE order SET status = PAID WHERE id = ? AND status = UNPAID`），影响行数为 0 说明已处理过。\n\n**重试与死信**：消费失败重试 N 次（带退避）后仍失败，投递到**死信队列（DLQ）**，由人工或补偿任务处理，避免一条坏消息无限重试阻塞整个队列。**顺序消息**：全局有序需要单分区单消费者串行处理，代价是吞吐低；更常用**局部有序**，按业务键（如订单 ID）哈希到同一队列/分区，消费端单线程处理该分区。**消息堆积**：消费者扩容、批量消费、优化单条处理逻辑、临时转存到对象存储再离线处理，并监控消费延迟（lag）。",
+      "deep": [
+        {
+          "title": "可靠投递：三个环节分别怎么保证",
+          "body": "| 环节 | 可能丢失的原因 | 保障手段 |\n|---|---|---|\n| 生产者 → Broker | 网络失败、Broker 未确认 | 同步发送 + confirm/`acks=all` + 失败重试；RabbitMQ 开启 publisher confirm 和 mandatory |\n| Broker 存储 | Broker 宕机、未持久化 | 队列和消息持久化、多副本、`min.insync.replicas`、刷盘策略 |\n| Broker → 消费者 | 自动 ack、处理异常仍 ack | 手动 ack（处理成功后再确认）、失败 nack 重试、死信队列 |\n\n只靠 MQ 自身的 confirm 还不够：如果业务数据库提交成功、发送消息前进程挂了，消息就丢了；或者消息先发、事务回滚了，消息就多了。**本地消息表**是经典解法：\n\n```sql\n-- 业务表和消息表在同一个本地事务里\nCREATE TABLE local_message (\n  id BIGINT PRIMARY KEY AUTO_INCREMENT,\n  biz_id VARCHAR(64) NOT NULL UNIQUE,\n  payload TEXT NOT NULL,\n  status TINYINT NOT NULL DEFAULT 0,   -- 0 待发送 1 已发送 2 已消费\n  next_retry_at DATETIME,\n  created_at DATETIME\n);\n```\n\n1. 业务操作和插入 `local_message` 放在同一个数据库事务里提交；\n2. 定时任务（或事务提交后异步）扫描 `status = 0` 的记录发送到 MQ，发送成功更新为 1，失败按退避时间重试；\n3. 消费端处理业务并用 `biz_id` 去重，成功后回写状态或单独记录。\n\n这样把“业务落库”和“消息发送”绑定在同一个本地事务里，再用重试保证最终一定发出；RocketMQ 的**事务消息**（半消息 + 本地事务 + 回查）是同一思想的中间件级实现。"
+        },
+        {
+          "title": "幂等消费：为什么“先查再插”不靠谱",
+          "body": "消费者收到重复消息时，如果直接执行 `insert` 或 `count = count + 1`，就会重复扣款、重复加积分。常见的幂等方案：\n\n```java\n// 方案 1：唯一索引 + INSERT IGNORE（推荐，简单可靠）\n// 去重表：message_id 设为主键或唯一索引\nint rows = jdbc.update(\n    \"INSERT IGNORE INTO mq_consume_log(message_id, created_at) VALUES (?, NOW())\", msgId);\nif (rows == 0) return;      // 已消费过，直接跳过\n// 在同一事务里执行业务操作\n\n// 方案 2：状态机 CAS（适合订单、支付等有状态流转的业务）\nint rows = jdbc.update(\n    \"UPDATE seckill_order SET status = 'PAID' WHERE order_no = ? AND status = 'UNPAID'\", orderNo);\nif (rows == 0) return;      // 已经支付过，幂等返回\n\n// 方案 3：业务唯一键 + upsert\n// INSERT INTO points_log(user_id, biz_id, amount) VALUES (?, ?, ?)\n// ON DUPLICATE KEY UPDATE id = id\n```\n\n**“先查再插”在并发下不幂等**：两个消费者实例同时 `SELECT` 都发现没消费过，然后都执行 `INSERT`，要么都成功（数据重复），要么一个报唯一键冲突（如果没捕获，会触发重试又重复）。正确做法是让**数据库唯一约束**做最终裁决，并捕获 `DuplicateKeyException` 视为“已处理”。\n\n幂等键的选择也很关键：优先用**业务唯一键**（订单号、支付流水号、`biz_id`），而不是只依赖 MQ 的 `messageId`——因为生产者重发时可能生成新的 messageId，但业务键不变。幂等表要定期清理或归档，避免无限增长；幂等判断和业务操作必须在**同一个事务**里，否则会出现“去重记录写入了但业务失败”的中间态。"
+        },
+        {
+          "title": "重试、死信、顺序与堆积：中间件怎么选",
+          "body": "**重试**要设置上限和退避（如 1s、5s、30s、2min），避免瞬时故障把消费者打满；超过次数投递到**死信队列**，记录原因、消息体、重试次数，供人工排查或定时补偿任务重新投递。RabbitMQ 用 TTL + 死信交换机实现延迟重试，RocketMQ 支持延迟级别，Kafka 没有内置重试队列，通常由应用自己写重试 topic。\n\n**顺序消息**：Kafka 只保证**分区内有序**，RabbitMQ 只保证单队列单消费者有序。要保证同一订单的消息按顺序处理，就按 `orderId` 哈希选择队列/分区，并保证该分区只被一个消费者线程处理；全局有序需要单分区单线程，吞吐上不去，实际很少用。\n\n**消息堆积**的排查顺序：先看消费者是否宕机或卡死（线程阻塞、死锁、慢 SQL），再看消费速度是否跟不上生产速度（扩容消费者、批量消费、异步化），最后考虑临时转存或降级。监控上重点关注 **lag（堆积量）**、消费耗时、重试次数和死信数量。\n\n| 中间件 | 模型 | 吞吐 | 延迟 | 特色 | 典型场景 |\n|---|---|---|---|---|---|\n| RabbitMQ | AMQP，推模式 | 万级 | 微秒~毫秒 | 灵活路由、死信、TTL 延迟 | 业务解耦、延迟任务、中小流量 |\n| Kafka | 分区日志，拉模式 | 十万~百万级 | 毫秒 | 高吞吐、分区顺序、回放 | 日志采集、流处理、大数据 |\n| RocketMQ | 队列，推拉结合 | 十万级 | 毫秒 | 事务消息、延迟消息、顺序消息 | 电商、金融、订单链路 |"
+        }
+      ],
+      "points": [
+        "MQ 的三大作用：解耦、异步、削峰填谷；代价是消息丢失、重复、顺序、堆积问题。",
+        "消息丢失分三个环节：生产者确认、Broker 持久化与多副本、消费者手动 ack。",
+        "本地消息表把业务落库与消息记录放在同一本地事务，再靠定时重试保证消息最终发出。",
+        "重复消费用幂等解决：唯一索引/去重表、状态机 CAS、upsert；幂等键优先用业务唯一键。",
+        "“先查再插”并发下不幂等，要让数据库唯一约束做最终裁决并捕获重复键异常。",
+        "失败重试要有上限和退避，超过次数进死信队列，由人工或补偿任务处理。",
+        "顺序消息靠业务键哈希到同一分区 + 单线程消费；消息堆积先查消费者卡死，再扩容与批量消费。",
+        "RabbitMQ 灵活低延迟、Kafka 高吞吐日志流、RocketMQ 擅长事务/延迟/顺序消息。"
+      ],
+      "code": "// ===== 生产者：本地消息表 + 定时补偿 =====\n@Transactional\npublic void createOrder(Order order) {\n    orderMapper.insert(order);                       // 业务落库\n    localMessageMapper.insert(new LocalMessage(      // 同一本地事务\n            order.getOrderNo(), toJson(order), 0));\n}\n\n@Scheduled(fixedDelay = 5000)\npublic void relayPendingMessages() {\n    for (LocalMessage msg : localMessageMapper.selectPending(100)) {\n        try {\n            rabbitTemplate.convertAndSend(\"order.exchange\", \"order.created\", msg.getPayload());\n            localMessageMapper.markSent(msg.getId());\n        } catch (Exception e) {\n            localMessageMapper.backoff(msg.getId()); // 记录重试次数与下次重试时间\n        }\n    }\n}\n\n// ===== 消费者：手动 ack + 幂等 + 重试/死信 =====\n@RabbitListener(queues = \"order.queue\", ackMode = \"MANUAL\")\npublic void onMessage(Message message, Channel channel,\n                      @Header(AmqpHeaders.DELIVERY_TAG) long tag) throws IOException {\n    String msgId = message.getMessageProperties().getMessageId();\n    try {\n        if (!dedupeService.tryMarkConsumed(msgId)) {   // 唯一索引 INSERT IGNORE\n            channel.basicAck(tag, false);              // 重复消息直接确认\n            return;\n        }\n        orderService.handle(message.getBody());        // 业务处理\n        channel.basicAck(tag, false);\n    } catch (Exception e) {\n        // 重新入队会无限循环，生产上应投递到重试队列，超过次数进死信\n        channel.basicNack(tag, false, false);\n    }\n}",
+      "pitfalls": [
+        "消费者开启自动 ack：消息一投递就被确认，业务处理失败或进程崩溃时消息直接丢失；应手动 ack，处理成功后再确认。",
+        "消费端用“先查去重表再插入”做幂等：并发下两个实例可能同时查到未消费，最终重复执行；要用唯一索引或原子 upsert 让数据库裁决。",
+        "失败消息直接 `basicNack(requeue=true)` 无限重入队：坏消息反复重试占满消费者，应该限制重试次数并转入死信队列。",
+        "只依赖 MQ 的 messageId 做幂等键：生产者重发会生成新的 messageId，业务键（订单号、流水号）才是稳定唯一标识。",
+        "把 MQ 当可靠存储而不做持久化与多副本：Broker 重启后消息全丢；队列、消息要持久化，Kafka 要设置副本数与 acks=all。",
+        "在数据库事务提交前就发消息：事务回滚后消息已经发出，下游处理了不存在的数据；应使用本地消息表或事务消息，或注册 afterCommit 再发送。",
+        "认为消息一定按发送顺序到达：多分区/多消费者下顺序无法保证，需要按业务键哈希到同一分区并单线程消费。",
+        "忽略堆积监控：消费者卡死或变慢时没有 lag 告警，等到磁盘打满或消息过期才发现；要监控堆积量、消费耗时和死信数量。"
+      ],
+      "interview": [
+        {
+          "q": "如何保证消息不丢失？",
+          "a": "分三个环节：生产者到 Broker 用同步发送 + confirm / acks=all，失败重试；Broker 端队列和消息持久化、配置多副本（Kafka replication.factor≥2、min.insync.replicas≥2）；消费者关闭自动 ack，业务处理成功后手动 ack，失败 nack 进入重试。业务侧还要解决“数据库提交了但消息没发”的问题，用本地消息表或事务消息，配合定时补偿。"
+        },
+        {
+          "q": "消息重复消费怎么解决？",
+          "a": "重复不可避免（At least once），要让消费端幂等：用消息 ID 或业务唯一键做去重表/唯一索引，插入冲突就视为已消费直接返回；或者用状态机 CAS 更新，影响行数为 0 说明处理过；还可以用 upsert。幂等判断和业务操作要在同一事务里，并且不要用“先查再插”，要靠唯一约束兜底。"
+        },
+        {
+          "q": "什么是本地消息表？它和事务消息有什么区别？",
+          "a": "本地消息表是把业务操作和一条“待发送消息”记录放在同一个本地数据库事务里提交，然后由定时任务扫描待发送记录投递到 MQ，失败重试，从而保证业务成功则消息最终一定发出。事务消息（RocketMQ）是中间件提供的类似机制：先发半消息（消费者不可见），执行本地事务后提交或回滚，超时则由 Broker 回查本地事务状态。前者不依赖中间件特性、实现简单但需要维护表和定时任务；后者由 MQ 保证半消息与回查，实时性更好。"
+        },
+        {
+          "q": "消费失败怎么处理？死信队列有什么用？",
+          "a": "消费失败先按策略重试（有限次数 + 退避，如 1s、5s、30s），超过次数仍失败就投递到死信队列，避免坏消息无限重试阻塞队列。死信消息记录失败原因和重试次数，由人工排查或补偿任务重新投递。RabbitMQ 用 TTL + 死信交换机实现延迟重试，RocketMQ 有延迟消息和 %DLQ% 死信队列。"
+        },
+        {
+          "q": "如何保证消息顺序？",
+          "a": "全局有序需要单分区/单队列 + 单消费者串行处理，吞吐很低。实际常用局部有序：按业务键（如 orderId）哈希选择分区/队列，保证同一业务键的消息进入同一分区，消费端对该分区单线程处理。Kafka 只保证分区内有序，RabbitMQ 只保证单队列单消费者有序，生产端还要注意重试时不要打乱顺序。"
+        },
+        {
+          "q": "消息堆积了怎么处理？",
+          "a": "先定位原因：消费者是否宕机、线程卡死、死锁、慢 SQL 或下游超时；如果是消费速度跟不上，可以扩容消费者（注意分区数要够）、批量消费、优化单条处理逻辑、把非核心步骤异步化；临时可以转存到对象存储或新开临时队列分流。长期要监控 lag、消费耗时和死信数量并设置告警，必要时限流生产端或丢弃非核心消息。"
+        },
+        {
+          "q": "RabbitMQ、Kafka、RocketMQ 怎么选？",
+          "a": "RabbitMQ 基于 AMQP，延迟低、路由灵活（direct/topic/fanout）、死信和 TTL 方便，适合业务解耦、延迟任务和中小流量；Kafka 是分区日志模型、吞吐最高、支持回放，适合日志采集、流处理和大数据场景；RocketMQ 吞吐高且原生支持事务消息、延迟消息、顺序消息，适合电商、金融的订单与交易链路。选型要看吞吐、延迟、是否需要事务/延迟消息以及团队运维成本。"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "消费者处理消息失败时，下列哪种做法最合理？",
+          "options": [
+            "自动 ack，让 MQ 认为已消费",
+            "直接 basicNack(requeue=true) 无限重试",
+            "有限次数重试后投递到死信队列",
+            "忽略异常继续处理下一条"
+          ],
+          "answer": 2,
+          "explain": "失败应有限次重试（可带退避），超过次数进入死信队列，避免坏消息无限重试阻塞队列；自动 ack 和忽略异常会丢消息，无限重试会拖垮消费者。"
+        },
+        {
+          "q": "消费端做幂等，下列哪种实现并发下最可靠？",
+          "options": [
+            "先 SELECT 去重表，没有记录再 INSERT",
+            "在内存 Set 中记录已处理的 messageId",
+            "利用去重表唯一索引 INSERT IGNORE，冲突即视为已消费",
+            "在日志里记录 messageId 并人工排查"
+          ],
+          "answer": 2,
+          "explain": "并发下“先查再插”存在竞态，两个实例可能同时查到不存在；数据库唯一索引 + INSERT IGNORE（或捕获 DuplicateKeyException）由数据库保证原子性，内存 Set 重启丢失且多实例不共享。"
+        },
+        {
+          "q": "关于消息丢失的三个环节，下列说法正确的是？",
+          "options": [
+            "只要 MQ 开启了持久化就不会丢消息",
+            "生产者需要确认机制，Broker 需要持久化和多副本，消费者需要手动 ack",
+            "消费者自动 ack 更安全",
+            "消息丢失只可能发生在生产者到 Broker 之间"
+          ],
+          "answer": 1,
+          "explain": "消息丢失可能发生在生产者到 Broker（需 confirm/acks）、Broker 存储（持久化 + 多副本）、Broker 到消费者（手动 ack）三个环节，需要分别保障，单靠持久化不够。"
         }
       ]
     }

@@ -1,8 +1,8 @@
 {
   "phases": [
-    { "id": "p1", "title": "阶段一 · 语言地基", "week": "W1–3", "summary": "语法、面向对象、常用 API 与对象契约", "pointIds": ["string-pool", "equals-hashcode"] },
-    { "id": "p2", "title": "阶段二 · 核心内功", "week": "W4–7", "summary": "集合源码、并发、线程池与 JVM", "pointIds": ["arraylist", "hashmap", "counter", "threadpool", "jvm-memory"] },
-    { "id": "p3", "title": "阶段三 · 工程与框架", "week": "W8–11", "summary": "MySQL 索引与 Spring 核心原理", "pointIds": ["mysql-index", "ioc-circular"] },
-    { "id": "p4", "title": "阶段四 · 实战与冲刺", "week": "W12+", "summary": "高并发场景与限流算法", "pointIds": ["ratelimit"] }
+    { "id": "p1", "title": "阶段一 · 语言地基", "week": "W1–3", "summary": "语法、面向对象、常用 API、对象契约与泛型", "pointIds": ["string-pool", "equals-hashcode", "generics"] },
+    { "id": "p2", "title": "阶段二 · 核心内功", "week": "W4–7", "summary": "集合源码、并发与 AQS、线程池与 JVM", "pointIds": ["arraylist", "hashmap", "concurrenthashmap", "counter", "aqs", "threadpool", "jvm-memory"] },
+    { "id": "p3", "title": "阶段三 · 工程与框架", "week": "W8–11", "summary": "MySQL 索引、Spring 事务与 IoC/AOP", "pointIds": ["mysql-index", "spring-tx", "ioc-circular"] },
+    { "id": "p4", "title": "阶段四 · 实战与冲刺", "week": "W12+", "summary": "限流、缓存与消息队列等高并发场景", "pointIds": ["ratelimit", "redis", "mq"] }
   ]
 }

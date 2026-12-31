@@ -1,0 +1,94 @@
+{
+  "id": "concurrenthashmap",
+  "title": "ConcurrentHashMap 的并发设计",
+  "tagline": "同样是线程安全的 Map，为什么它比 Hashtable 快一个量级",
+  "phase": "阶段二 · 核心内功",
+  "tags": ["并发编程", "集合源码"],
+  "demoKey": "chm",
+  "demoTitle": "实时演示：真实多线程下 HashMap / synchronizedMap / CHM 的写入对比",
+  "project": "对应演示：ConcurrentHashMapDemoController",
+  "concept": "`HashMap` 不是线程安全的：多个线程同时 `put` 可能互相覆盖、`size` 不准，JDK 7 头插法扩容还可能把链表连成环导致 `get` 死循环（JDK 8 改为尾插，不再成环，但仍会丢数据）。`Hashtable` 和 `Collections.synchronizedMap` 的做法是**整张表一把锁**，读写都串行化，并发度几乎为零。\n\n`ConcurrentHashMap`（JDK 8）的思路是**把锁的粒度降到单个桶**：\n\n- 空桶写入用 **CAS**（`casTabAt`）直接放入头节点，完全无锁；\n- 桶非空时用 `synchronized` 锁住**桶的头节点**，再在链表/红黑树里插入或更新；\n- 读操作**完全无锁**：`table` 数组、`Node.val`、`Node.next` 都是 volatile，靠可见性保证读到最新值；\n- 扩容时允许多个线程**协同迁移**：每个线程领取一段桶（stride），已迁完的桶放一个 `ForwardingNode` 标记，读线程遇到它会去新表查，写线程遇到它会帮忙扩容；\n- 计数用 `baseCount` + `CounterCell[]` 分段累加（类似 `LongAdder`），避免所有线程争同一个计数器。\n\nJDK 7 用的是 **Segment 分段锁**（默认 16 段，每段一个 ReentrantLock），并发度受段数限制，且段对象本身占内存。JDK 8 去掉 Segment 后，锁粒度从“段”细化为“桶”，空桶写入走 CAS，并发度和内存表现都更好。\n\n使用上有几个关键点：CHM **不允许 null 键和 null 值**（`put(null, ...)` 抛 NPE），因为并发下无法区分“键不存在”和“值为 null”；`get` 之后再 `put` 是两步操作，**不是原子的**，计数、判重这类“读-改-写”必须用 `computeIfAbsent`、`compute`、`merge`、`putIfAbsent` 等原子方法；迭代器是**弱一致**的，不抛 `ConcurrentModificationException`，但可能看不到迭代开始之后的更新。",
+  "deep": [
+    {
+      "title": "putVal：空桶 CAS、非空桶 synchronized 锁头节点",
+      "body": "JDK 8 的写入流程（精简）：\n\n```java\nfinal V putVal(K key, V value, boolean onlyIfAbsent) {\n    if (key == null || value == null) throw new NullPointerException();\n    int hash = spread(key.hashCode());          // h ^ (h >>> 16)\n    int binCount = 0;\n    for (Node<K,V>[] tab = table;;) {\n        int n, i, fh; Node<K,V> f;\n        if (tab == null || (n = tab.length) == 0) tab = initTable();\n        else if ((f = tabAt(tab, i = (n - 1) & hash)) == null) {\n            if (casTabAt(tab, i, null, new Node<K,V>(hash, key, value, null)))\n                break;                          // 空桶：CAS 放入，失败则重试\n        } else if ((fh = f.hash) == MOVED) {\n            tab = helpTransfer(tab, f);         // 遇到 ForwardingNode：协助扩容\n        } else {\n            V oldVal = null;\n            synchronized (f) {                  // 只锁当前桶的头节点\n                if (tabAt(tab, i) == f) {\n                    if (fh >= 0) {              // 链表\n                        for (Node<K,V> e = f;; ++binCount) {\n                            if (e.hash == hash && (e.key == key || key.equals(e.key))) {\n                                oldVal = e.val; if (!onlyIfAbsent) e.val = value; break;\n                            }\n                            if (e.next == null) { e.next = new Node<K,V>(hash, key, value, null); break; }\n                            e = e.next;\n                        }\n                    } else if (f instanceof TreeBin) { /* 红黑树插入 */ }\n                }\n            }\n            if (binCount >= TREEIFY_THRESHOLD) treeifyBin(tab, i);  // 链表 ≥ 8 转树\n            if (oldVal != null) return oldVal;\n            break;\n        }\n    }\n    addCount(1L, binCount);                     // 计数并检查扩容\n    return null;\n}\n```\n\n为什么锁头节点是安全的：链表插入只改尾部 `next`，头节点引用本身不变；更新已有节点只改 `val`；扩容迁移某个桶时同样要先锁住该桶头节点。所以“锁头节点”就能覆盖这个桶的所有写操作，不同桶之间互不干扰。"
+    },
+    {
+      "title": "扩容、sizeCtl 与多线程协助迁移",
+      "body": "`sizeCtl` 是 CHM 的“总控开关”：\n\n| sizeCtl 取值 | 含义 |\n|---|---|\n| 0 | 默认值，尚未初始化 |\n| -1 | 正在初始化 `table`（`initTable` 用 CAS 抢这个标记，保证只初始化一次） |\n| -(1 + n) | 正在扩容，有 n 个线程参与迁移 |\n| > 0 | 扩容阈值（容量 × 0.75），或构造时传入的初始容量 |\n\n当 `addCount` 发现元素数达到阈值，就调用 `transfer`：新建两倍容量的 `nextTable`，把 `sizeCtl` 设为一个负数表示扩容中，然后按**步长 stride** 把旧表的桶分配给多个线程迁移。每迁完一个桶，就在旧表该位置放一个 `ForwardingNode`（`hash = MOVED = -1`，内部持有 `nextTable` 引用）：\n\n- **读线程**遇到 `ForwardingNode`：调用它的 `find` 去 `nextTable` 查，不用等扩容结束；\n- **写线程**遇到 `ForwardingNode`：调用 `helpTransfer` 领取一段桶一起迁移，迁完再写入新表。\n\n迁移一个桶时同样 `synchronized (f)` 锁住旧表的桶头节点，再把节点拆成低位 `lo` 和高位 `hi` 两条链（利用 `hash & n` 判断去向），保持原有顺序，分别放进新表的 `i` 和 `i + n` 位置。这样扩容不会阻塞读，也不会出现两个线程写同一个桶。\n\n计数方面，`size()` 用 `baseCount` 加所有 `CounterCell` 的值求和（`sumCount`），高并发下 CAS `baseCount` 失败就落到某个 Cell 上累加，思路和 `LongAdder` 一样；`mappingCount()` 返回 `long`，元素很多时优先用它。"
+    },
+    {
+      "title": "复合操作、null 限制与弱一致迭代器",
+      "body": "CHM 只保证**单个方法**的原子性，“先 get 再 put”两步之间仍可能被其他线程插入：\n\n```java\n// 错误：并发下会丢更新\nInteger v = map.get(key);\nmap.put(key, v == null ? 1 : v + 1);\n\n// 正确：用原子复合方法\nmap.merge(key, 1, Integer::sum);                       // 不存在则放 1，存在则求和\nmap.computeIfAbsent(key, k -> new ArrayList<String>()); // 只在缺失时计算并放入\nmap.compute(key, (k, v) -> v == null ? 1 : v + 1);      // 读改写原子完成\nmap.putIfAbsent(key, 1);                               // 只在缺失时放入\n```\n\n注意 `computeIfAbsent` 的映射函数在持有桶锁时执行：函数里不要做耗时操作，更不要修改同一个 map，否则可能阻塞其他线程或抛 `IllegalStateException`（检测到递归更新）。`merge` 的 remapping 函数返回 null 时会删除该键。\n\n**为什么不允许 null**：如果 `get(key)` 返回 null，在并发环境下你无法区分“键不存在”和“键存在但值是 null”，`containsKey` 再 `get` 也不原子，`computeIfAbsent` 也无法判断是否该计算。HashMap 允许 null 是单线程设计下的便利，CHM 直接禁止，用 NPE 把问题暴露在写入时。\n\n**弱一致迭代器**：CHM 的迭代器基于创建时的表快照遍历，不会抛 `ConcurrentModificationException`，但不保证看到迭代期间的所有修改；`size()` 在高并发写入时也只是某一时刻的近似汇总，需要强一致遍历时要业务层自己加锁或使用不可变快照。"
+    }
+  ],
+  "points": [
+    "JDK 8 的 CHM 去掉 Segment，锁粒度细化到桶：空桶 CAS，非空桶 synchronized 锁头节点，读操作无锁。",
+    "table、Node.val、Node.next 都是 volatile，保证读线程的可见性。",
+    "sizeCtl 控制初始化与扩容：-1 初始化，-(1+n) 表示 n 个线程扩容中，>0 为阈值或初始容量。",
+    "扩容时多线程按 stride 协助迁移，旧桶放 ForwardingNode，读转发到新表，写线程帮忙扩容。",
+    "计数用 baseCount + CounterCell[] 分段累加，高并发下比单变量 CAS 更少冲突。",
+    "get + put 不是原子的，计数/判重要用 computeIfAbsent、compute、merge、putIfAbsent。",
+    "不允许 null 键值；迭代器弱一致、不抛 ConcurrentModificationException，size 非强一致快照。"
+  ],
+  "code": "// 1. 复合操作必须用原子方法（否则并发丢更新）\nInteger v = map.get(key);\nmap.put(key, v == null ? 1 : v + 1);   // 错误：读-改-写两步\n\nmap.merge(key, 1, Integer::sum);        // 正确\nmap.computeIfAbsent(key, k -> new CopyOnWriteArrayList<String>());\nmap.putIfAbsent(key, 1);\n\n// 2. 批量初始化（每个 key 只计算一次）\nmap.computeIfAbsent(userId, id -> loadUserFromDb(id));\n\n// 3. JDK 8 putVal 的三个关键分支\nif ((f = tabAt(tab, i = (n - 1) & hash)) == null) {\n    if (casTabAt(tab, i, null, new Node<K, V>(hash, key, value, null))) break;\n} else if ((fh = f.hash) == MOVED) {\n    tab = helpTransfer(tab, f);\n} else {\n    synchronized (f) { /* 锁桶头节点：链表/红黑树插入或更新 */ }\n}\n\n// 4. 遍历：弱一致，不会抛 ConcurrentModificationException\nfor (Map.Entry<String, Integer> e : map.entrySet()) {\n    // 迭代期间的修改不保证可见\n}\n\n// 5. 元素很多时用 long 类型的计数\nlong count = map.mappingCount();",
+  "pitfalls": [
+    "把 `ConcurrentHashMap` 当成“所有操作都线程安全”：`get` 后再 `put`、`if (!containsKey) put` 都是复合操作，并发下仍会丢更新或重复计算，必须用 `computeIfAbsent`/`merge`/`putIfAbsent`。",
+    "在 `computeIfAbsent` 的映射函数里修改同一个 map 或做 RPC/慢查询：函数在持有桶锁期间执行，既阻塞其他线程又可能触发递归更新的 `IllegalStateException`。",
+    "向 CHM 存入 null 键或 null 值：直接抛 `NullPointerException`，这是设计约束，需要表示“空值”时用 `Optional` 或哨兵对象。",
+    "以为 `size()` 是强一致的：`sumCount` 遍历各个 CounterCell 求和，高并发写入时是近似值，元素多时优先用 `mappingCount()` 并接受弱一致。",
+    "依赖 CHM 迭代器的实时性：迭代器是弱一致的，不抛 `ConcurrentModificationException`，但遍历期间的新增/删除不保证可见。",
+    "在 JDK 7 语义下讨论 CHM：JDK 7 是 Segment 分段锁（默认 16 段，并发度受段数限制），JDK 8 已改为 CAS + synchronized 桶锁 + 协助扩容，面试要能区分两者。",
+    "把 `Collections.synchronizedMap` 的复合操作当成安全：它的每个方法都加同一把锁，但 `get` 后 `put` 之间锁已释放，仍需要 `synchronized (map)` 包住整个复合操作。"
+  ],
+  "interview": [
+    {
+      "q": "ConcurrentHashMap 在 JDK 7 和 JDK 8 中的实现有什么区别？",
+      "a": "JDK 7 使用 Segment 分段锁：默认 16 个 Segment，每个继承 ReentrantLock，每段管理一个 HashEntry 数组，并发度受段数限制，内存开销大，扩容要锁整段。JDK 8 去掉 Segment，改为 Node 数组 + CAS + synchronized 锁桶头节点：空桶用 CAS 写入，非空桶只锁头节点，读操作无锁，扩容支持多线程协助迁移（ForwardingNode + stride），并发粒度从段降到桶，内存和扩展性更好。"
+    },
+    {
+      "q": "JDK 8 的 CHM 如何保证并发写入不丢数据？",
+      "a": "空桶写入用 casTabAt 原子地把 null 替换成新节点；桶非空时 synchronized 锁住桶的头节点再插入或更新，不同桶互不干扰；扩容迁移每个桶时也先锁住旧桶头节点，迁完放 ForwardingNode，其他线程遇到会帮忙迁移；计数用 baseCount 加 CounterCell 分段 CAS。写操作之间通过“锁桶头 + CAS 空桶”互斥，读操作依靠 volatile 保证可见性。"
+    },
+    {
+      "q": "CHM 的 get 操作为什么不需要加锁？",
+      "a": "Node 的 val 和 next 都是 volatile，table 数组元素通过 tabAt 以 volatile 语义读取，所以读线程能看到写线程已经完成的更新。get 只按 hash 定位桶，遇到链表就遍历、遇到 TreeBin 走红黑树查找、遇到 ForwardingNode 去 nextTable 查，整个过程中数据结构不会因读而被修改，因此无需加锁。"
+    },
+    {
+      "q": "为什么 ConcurrentHashMap 不允许 null 键和 null 值？",
+      "a": "并发环境下 get 返回 null 无法区分“键不存在”和“键存在但值为 null”，containsKey 后再 get 也不具备原子性，computeIfAbsent 也无法判断是否需要计算。HashMap 允许 null 是单线程下的便利设计；CHM 直接禁止，在写入时就抛 NullPointerException，避免歧义。"
+    },
+    {
+      "q": "sizeCtl 和 ForwardingNode 分别起什么作用？",
+      "a": "sizeCtl 是控制字段：0 表示未初始化，-1 表示正在初始化（CAS 抢占保证只有一个线程初始化），-(1+n) 表示有 n 个线程正在扩容，正数表示扩容阈值或初始容量。ForwardingNode 是扩容期间放在已迁移桶上的占位节点，hash 为 MOVED(-1)，内部指向 nextTable：读线程遇到它去新表查，写线程遇到它调用 helpTransfer 参与迁移。"
+    },
+    {
+      "q": "CHM 的迭代器是强一致的吗？为什么不会抛 ConcurrentModificationException？",
+      "a": "不是强一致，而是弱一致：迭代器基于创建时的表结构遍历，不记录 modCount，也不做 fail-fast 检查，所以不会抛 ConcurrentModificationException；但迭代期间其他线程的插入、删除不保证被看到，也不保证看到同一时刻的完整快照。需要强一致视图时要在业务层加锁或复制一份快照。"
+    },
+    {
+      "q": "`computeIfAbsent` 和 `get` + `put` 有什么区别？",
+      "a": "get 后 put 是两步操作，中间可能被其他线程插入，导致重复计算或覆盖别人的值；computeIfAbsent 在桶锁内原子地完成“检查是否存在 → 计算 → 放入”，同一 key 的映射函数只会被执行一次（其他线程会等待并拿到结果）。代价是映射函数在持锁期间执行，不能太长，也不能修改同一个 map，否则可能阻塞或抛 IllegalStateException。"
+    }
+  ],
+  "quiz": [
+    {
+      "q": "JDK 8 的 ConcurrentHashMap 在写入一个空桶时使用的方式是？",
+      "options": ["synchronized 锁整张表", "CAS 把 null 替换为新节点", "ReentrantLock 锁 Segment", "先加读锁再加写锁"],
+      "answer": 1,
+      "explain": "空桶写入走 casTabAt 无锁 CAS；只有桶非空时才 synchronized 锁住桶的头节点。Segment 分段锁是 JDK 7 的实现。"
+    },
+    {
+      "q": "关于 CHM 的复合操作，下列哪种写法在并发下是安全的？",
+      "options": ["if (!map.containsKey(k)) map.put(k, 1);", "Integer v = map.get(k); map.put(k, v == null ? 1 : v + 1);", "map.merge(k, 1, Integer::sum);", "先 size() 判断再 put"],
+      "answer": 2,
+      "explain": "merge 是 CHM 提供的原子复合方法，在桶锁内完成读-改-写；前两种和先 size 再 put 都是两步操作，中间可能被其他线程插入导致丢更新。"
+    },
+    {
+      "q": "CHM 扩容时，已迁移的桶上会放什么节点？",
+      "options": ["TreeBin", "ForwardingNode（hash 为 MOVED）", "null", "Segment"],
+      "answer": 1,
+      "explain": "迁移完的桶会放 ForwardingNode，其 hash 为 MOVED(-1) 并持有 nextTable 引用：读线程遇到它去新表查，写线程遇到它帮忙扩容。"
+    }
+  ]
+}

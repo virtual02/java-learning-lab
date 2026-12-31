@@ -351,3 +351,25 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, "Courier New", monos
 .md-table th, .md-table td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
 .md-table th { background: var(--brand-soft); color: #3b34b8; font-weight: 600; white-space: nowrap; }
 .md-table tr:nth-child(even) td { background: var(--panel-2); }
+
+/* ===== new demos: generics / chm / aqs / tx / redis / mq ===== */
+.gn-result { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; color: #3631a8; background: #eef1ff; border-radius: 6px; padding: 2px 8px; word-break: break-all; line-height: 1.6; }
+.chm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.chm-badge { font-size: 11px; font-weight: 500; border-radius: 999px; padding: 1px 8px; margin-left: 4px; white-space: nowrap; }
+.chm-badge.good { background: #e3f6ec; color: var(--ok); }
+.chm-badge.bad { background: var(--bad-soft); color: var(--bad); }
+.demo-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.bad-text { color: var(--bad); }
+.log-ok { color: #7ee2a8; }
+.aqs-reentrant { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.aqs-step { font-size: 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; font-family: ui-monospace, Consolas, monospace; color: #3c4759; }
+.tx-steps { height: 190px; margin-bottom: 12px; }
+.tx-conclusion { font-size: 13px; color: #3c4759; background: var(--brand-soft); border-radius: 10px; padding: 10px 14px; line-height: 1.7; }
+.rd-title { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+.rd-num { font-size: 30px; font-weight: 700; font-family: ui-monospace, Consolas, monospace; line-height: 1.2; }
+.rd-num.good { color: var(--ok); }
+.rd-num.bad { color: var(--bad); }
+.rd-num-label { font-size: 11.5px; color: var(--muted); margin-bottom: 10px; }
+.mq-mode { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+.mq-head { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.mq-log { height: 168px; }

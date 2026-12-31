@@ -781,4 +781,272 @@
     window.__cleanup = function () { last = null; window.removeEventListener('widget:themechange', onTheme); };
     run();
   };
+
+  /* ============ 10. Generics ============ */
+  D.generics = function (root) {
+    root.innerHTML =
+      '<p class="demo-desc">点击运行：下面每一行的结果都由后端反射现场计算（真实的 Class、Field、Method 对象），不是写死的答案。</p>' +
+      '<div class="demo-actions"><button class="btn primary" id="gn-run" type="button">运行全部实验</button><span class="hint" id="gn-status">等待运行</span></div>' +
+      '<div id="gn-results" class="str-results"></div>';
+    q(root, '#gn-run').addEventListener('click', function () {
+      var status = q(root, '#gn-status');
+      status.textContent = '执行中…';
+      post('/api/demos/generics/run', {}).then(function (data) {
+        status.textContent = '共 ' + data.items.length + ' 个实验';
+        q(root, '#gn-results').innerHTML = data.items.map(function (it) {
+          return '<div class="str-row">' +
+            '<div class="str-code"><code>' + esc(it.code) + '</code></div>' +
+            '<div class="str-out"><span class="gn-result">' + esc(it.result) + '</span><span class="str-explain">' + esc(it.explain) + '</span></div>' +
+            '</div>';
+        }).join('');
+      }).catch(function (e) { status.textContent = '执行失败：' + e.message; });
+    });
+  };
+
+  /* ============ 11. ConcurrentHashMap ============ */
+  D.chm = function (root) {
+    root.innerHTML =
+      '<p class="demo-desc">真实多线程同时写入：对比 HashMap、synchronizedMap、ConcurrentHashMap，以及 CHM 上“先 get 再 put”与 merge 的差别。每次结果会有波动，但趋势稳定。</p>' +
+      '<div class="demo-actions wrap">' +
+        '<label class="field">线程数 <input type="number" id="chm-threads" min="2" max="16" value="8"></label>' +
+        '<label class="field">每线程写入 <input type="number" id="chm-per" min="200" max="5000" step="100" value="2000"></label>' +
+        '<button class="btn primary" id="chm-run" type="button">运行对比</button>' +
+        '<span class="hint" id="chm-status"></span>' +
+      '</div>' +
+      '<div id="chm-out"></div>';
+
+    function run() {
+      var btn = q(root, '#chm-run');
+      var status = q(root, '#chm-status');
+      btn.disabled = true;
+      status.textContent = '多线程运行中…';
+      post('/api/demos/chm/run', {
+        threads: parseInt(q(root, '#chm-threads').value, 10) || 8,
+        perThread: parseInt(q(root, '#chm-per').value, 10) || 2000
+      }).then(function (data) {
+        btn.disabled = false;
+        status.textContent = data.threads + ' 线程 × ' + data.perThread + ' 次写入，期望 ' + data.expected;
+        q(root, '#chm-out').innerHTML = '<div class="chm-grid">' + data.modes.map(function (m) {
+          return '<div class="cc-card">' +
+            '<div class="cc-mode">' + esc(m.name) + ' <span class="chm-badge ' + (m.exact ? 'good' : 'bad') + '">' + (m.exact ? '精确' : '丢失 ' + m.lost) + '</span></div>' +
+            '<div class="cc-nums">' +
+              '<div><span>期望</span><b>' + m.expected + '</b></div>' +
+              '<div><span>实际</span><b class="' + (m.exact ? 'good' : 'bad') + '">' + m.actual + '</b></div>' +
+              '<div><span>丢失</span><b class="' + (m.lost > 0 ? 'bad' : 'good') + '">' + m.lost + '</b></div>' +
+              '<div><span>耗时</span><b>' + m.costMs + ' ms</b></div>' +
+            '</div>' +
+            '<div class="cc-note">' + esc(m.desc) + (m.error ? '<br><span class="bad-text">异常：' + esc(m.error) + '</span>' : '') + '</div>' +
+          '</div>';
+        }).join('') + '</div>';
+      }).catch(function (e) {
+        btn.disabled = false;
+        status.textContent = '运行失败：' + e.message;
+      });
+    }
+    q(root, '#chm-run').addEventListener('click', run);
+    run();
+  };
+
+  /* ============ 12. AQS ============ */
+  D.aqs = function (root) {
+    root.innerHTML =
+      '<p class="demo-desc">用本项目手写的 MiniAQS + MiniReentrantLock 跑真实多线程：每个线程 lock → 计数 → unlock，看谁入队、谁 park、谁被 unpark，以及最终计数是否精确。</p>' +
+      '<div class="demo-actions wrap">' +
+        '<label class="field">线程数 <select id="aqs-threads"><option>2</option><option>3</option><option selected>4</option><option>6</option><option>8</option></select></label>' +
+        '<label class="field">每线程轮数 <input type="number" id="aqs-rounds" min="100" max="20000" step="100" value="2000"></label>' +
+        '<label class="check"><input type="checkbox" id="aqs-fair"> 公平锁</label>' +
+        '<button class="btn primary" id="aqs-run" type="button">运行</button>' +
+        '<span class="hint" id="aqs-status"></span>' +
+      '</div>' +
+      '<div class="demo-tiles" id="aqs-tiles"></div>' +
+      '<div class="aqs-reentrant" id="aqs-reentrant"></div>' +
+      '<div class="pool-log" id="aqs-log"></div>';
+
+    function run() {
+      var btn = q(root, '#aqs-run');
+      var status = q(root, '#aqs-status');
+      btn.disabled = true;
+      status.textContent = '多线程抢锁中…';
+      post('/api/demos/aqs/run', {
+        threads: parseInt(q(root, '#aqs-threads').value, 10) || 4,
+        rounds: parseInt(q(root, '#aqs-rounds').value, 10) || 2000,
+        fair: q(root, '#aqs-fair').checked
+      }).then(function (data) {
+        btn.disabled = false;
+        status.textContent = (data.fair ? '公平锁' : '非公平锁') + ' · ' + data.threads + ' 线程 × ' + data.rounds + ' 轮';
+        q(root, '#aqs-tiles').innerHTML =
+          tile(data.expected, '期望计数', '') +
+          tile(data.actual, '实际计数', data.lost > 0 ? 'bad' : 'good') +
+          tile(data.lost, '丢失更新', data.lost > 0 ? 'bad' : 'good') +
+          tile(data.elapsedMs + ' ms', '耗时', '') +
+          tile(data.parkCount, 'park 次数', '') +
+          tile(data.unparkCount, 'unpark 次数', '') +
+          tile(data.maxQueueLength, '最大排队长度', '');
+        q(root, '#aqs-reentrant').innerHTML = data.reentrantSteps.map(function (s) {
+          return '<span class="aqs-step">' + esc(s.action) + ' → holdCount=' + s.holdCount + ', state=' + s.state + '</span>';
+        }).join('');
+        if (!data.events.length) {
+          q(root, '#aqs-log').innerHTML = '<div class="log-line"><span>本次运行没有发生排队（临界区太快，线程都直接拿到了锁）</span></div>';
+          return;
+        }
+        q(root, '#aqs-log').innerHTML = data.events.map(function (e) {
+          var cls = e.action.indexOf('park') === 0 ? 'log-w' : (e.action.indexOf('unpark') === 0 ? 'log-task' : (e.action.indexOf('获得锁') >= 0 ? 'log-ok' : ''));
+          return '<div class="log-line ' + cls + '">' +
+            '<span class="log-t">+' + e.t + 'ms</span>' +
+            '<span class="log-w">' + esc(e.thread) + '</span>' +
+            '<span>' + esc(e.action) + '</span>' +
+            '<span class="log-t">state=' + e.state + ' 队列=' + e.queueLength + '</span>' +
+            '</div>';
+        }).join('');
+      }).catch(function (e) {
+        btn.disabled = false;
+        status.textContent = '运行失败：' + e.message;
+      });
+    }
+    function tile(v, label, cls) {
+      return '<div class="stat-tile ' + (cls || '') + '"><b>' + v + '</b><span>' + label + '</span></div>';
+    }
+    q(root, '#aqs-run').addEventListener('click', run);
+    run();
+  };
+
+  /* ============ 13. Spring transaction ============ */
+  D.tx = function (root) {
+    var SCENARIOS = [
+      ['rollback', 'RuntimeException → 回滚'],
+      ['checked', '受检异常 IOException → ？'],
+      ['requiresNew', 'REQUIRES_NEW 内层独立提交'],
+      ['requiredJoin', 'REQUIRED 加入外层事务'],
+      ['rollbackOnly', '内层异常被 catch 后外层提交'],
+      ['selfInvocation', '同类 this 调用（无代理）']
+    ];
+    root.innerHTML =
+      '<p class="demo-desc">真实 Spring 代理 + 真实 H2 数据库：每次运行先清空 tx_account 表，再执行带 @Transactional 的方法，最后回查表里实际留下的数据与事务回调。</p>' +
+      '<div class="demo-actions wrap">' +
+        '<label class="field">场景 <select id="tx-scenario">' + SCENARIOS.map(function (s) {
+          return '<option value="' + s[0] + '">' + esc(s[1]) + '</option>';
+        }).join('') + '</select></label>' +
+        '<button class="btn primary" id="tx-run" type="button">执行场景</button>' +
+        '<span class="hint" id="tx-status"></span>' +
+      '</div>' +
+      '<div class="demo-tiles" id="tx-tiles"></div>' +
+      '<div class="pool-log tx-steps" id="tx-steps"></div>' +
+      '<div class="tx-conclusion" id="tx-conclusion"></div>';
+
+    function run() {
+      var btn = q(root, '#tx-run');
+      var status = q(root, '#tx-status');
+      btn.disabled = true;
+      status.textContent = '执行中…';
+      post('/api/demos/tx/run', { scenario: q(root, '#tx-scenario').value }).then(function (data) {
+        btn.disabled = false;
+        status.textContent = data.title;
+        var rows = data.rows || [];
+        q(root, '#tx-tiles').innerHTML =
+          '<div class="stat-tile ' + (rows.length ? 'good' : '') + '"><b>' + rows.length + '</b><span>表中最终行数</span></div>' +
+          '<div class="stat-tile ' + (data.error ? 'warn' : '') + '"><b style="font-size:13px">' + (data.error ? esc(data.errorType) : '无') + '</b><span>抛出的异常</span></div>' +
+          '<div class="stat-tile"><b style="font-size:13px">' + (rows.length ? rows.map(esc).join(' / ') : '（空表）') + '</b><span>tx_account 里剩下的数据</span></div>';
+        q(root, '#tx-steps').innerHTML = (data.steps || []).map(function (s) {
+          var cls = s.indexOf('ROLLED_BACK') >= 0 ? 'log-reject' : (s.indexOf('COMMITTED') >= 0 ? 'log-ok' : '');
+          return '<div class="log-line ' + cls + '"><span class="log-t">·</span><span>' + esc(s) + '</span></div>';
+        }).join('');
+        q(root, '#tx-conclusion').innerHTML = '<b>结论：</b>' + esc(data.conclusion);
+      }).catch(function (e) {
+        btn.disabled = false;
+        status.textContent = '执行失败：' + e.message;
+      });
+    }
+    q(root, '#tx-run').addEventListener('click', run);
+    run();
+  };
+
+  /* ============ 14. Redis cache ============ */
+  D.redis = function (root) {
+    var SCENARIOS = [
+      ['penetration', '缓存穿透：查不存在的商品'],
+      ['breakdown', '缓存击穿：热点 key 过期'],
+      ['avalanche', '缓存雪崩：大量 key 同时过期']
+    ];
+    root.innerHTML =
+      '<p class="demo-desc">用内存版 MiniCache 模拟 Redis（TTL + 命中统计），用带延迟的模拟数据库统计真实回源次数。逻辑与 Redis 上的 Cache-Aside 一致，不依赖真实 Redis。</p>' +
+      '<div class="demo-actions wrap">' +
+        '<label class="field">场景 <select id="rd-scenario">' + SCENARIOS.map(function (s) {
+          return '<option value="' + s[0] + '">' + esc(s[1]) + '</option>';
+        }).join('') + '</select></label>' +
+        '<label class="field">请求数 / 并发 <input type="number" id="rd-n" min="10" max="200" value="60"></label>' +
+        '<button class="btn primary" id="rd-run" type="button">运行</button>' +
+        '<span class="hint" id="rd-status"></span>' +
+      '</div>' +
+      '<div class="rd-title" id="rd-title"></div>' +
+      '<div class="chm-grid" id="rd-out"></div>' +
+      '<div class="tx-conclusion" id="rd-conclusion"></div>';
+
+    function run() {
+      var scenario = q(root, '#rd-scenario').value;
+      var n = parseInt(q(root, '#rd-n').value, 10) || 60;
+      var body = { scenario: scenario };
+      if (scenario === 'penetration') body.requests = n;
+      if (scenario === 'breakdown') body.concurrency = n;
+      q(root, '#rd-status').textContent = '运行中…';
+      post('/api/demos/redis/run', body).then(function (data) {
+        q(root, '#rd-status').textContent = '';
+        q(root, '#rd-title').textContent = data.title;
+        var max = Math.max.apply(null, data.modes.map(function (m) { return m.dbLoads; }));
+        q(root, '#rd-out').innerHTML = data.modes.map(function (m) {
+          var good = m.dbLoads < max;
+          return '<div class="cc-card">' +
+            '<div class="cc-mode">' + esc(m.name) + '</div>' +
+            '<div class="rd-num ' + (good ? 'good' : 'bad') + '">' + m.dbLoads + '</div>' +
+            '<div class="rd-num-label">数据库回源次数（总请求 ' + m.total + '）</div>' +
+            '<div class="cc-nums">' +
+              '<div><span>缓存命中</span><b>' + m.cacheHits + '</b></div>' +
+              '<div><span>回源占比</span><b>' + Math.round(m.dbLoads / m.total * 100) + '%</b></div>' +
+            '</div>' +
+            '<div class="cc-note">' + esc(m.desc) + (m.extra ? '<br>' + esc(m.extra) : '') + '</div>' +
+          '</div>';
+        }).join('');
+        q(root, '#rd-conclusion').innerHTML = '<b>结论：</b>' + esc(data.conclusion);
+      }).catch(function (e) { q(root, '#rd-status').textContent = '运行失败：' + e.message; });
+    }
+    q(root, '#rd-run').addEventListener('click', run);
+    run();
+  };
+
+  /* ============ 15. Message queue ============ */
+  D.mq = function (root) {
+    root.innerHTML =
+      '<p class="demo-desc">同一批 10 条消息（6 条正常 + 2 条重复 + 1 条偶发失败 + 1 条毒消息）交给手写的 MiniBroker，对比三种消费策略：无重试、重试、重试 + 幂等去重。</p>' +
+      '<div class="demo-actions"><button class="btn primary" id="mq-run" type="button">运行三种策略</button><span class="hint" id="mq-status"></span></div>' +
+      '<div id="mq-out"></div>';
+
+    function tile(v, label, cls) {
+      return '<div class="stat-tile ' + (cls || '') + '"><b>' + v + '</b><span>' + label + '</span></div>';
+    }
+
+    function run() {
+      var status = q(root, '#mq-status');
+      status.textContent = '运行中…';
+      post('/api/demos/mq/run', {}).then(function (data) {
+        status.textContent = '共投递 ' + data.produced + ' 条消息，' + data.uniqueIds + ' 个唯一消息 ID';
+        q(root, '#mq-out').innerHTML = data.modes.map(function (m) {
+          return '<div class="mq-mode">' +
+            '<div class="mq-head"><b>' + esc(m.name) + '</b><span class="hint">' + esc(m.desc) + '</span></div>' +
+            '<div class="demo-tiles">' +
+              tile(m.success, '业务成功次数', m.success === 7 ? 'good' : 'bad') +
+              tile(m.duplicateProcessed, '重复处理次数', m.duplicateProcessed > 0 ? 'bad' : 'good') +
+              tile(m.duplicateSkipped, '幂等跳过', m.duplicateSkipped > 0 ? 'good' : '') +
+              tile(m.retried, '重试次数', m.retried > 0 ? 'warn' : '') +
+              tile(m.deadLetters, '进入死信', m.deadLetters > 0 ? 'warn' : '') +
+            '</div>' +
+            '<div class="pool-log mq-log">' + m.events.map(function (e) {
+              var cls = e.type === 'DEAD' ? 'log-reject' : (e.type === 'RETRY' ? 'log-task' : (e.type === 'SUCCESS' ? 'log-ok' : 'log-w'));
+              return '<div class="log-line ' + cls + '"><span class="log-t">#' + e.seq + '</span><span class="log-w">' + esc(e.msgId) + '</span><span>' + esc(e.detail) + '</span></div>';
+            }).join('') + '</div>' +
+          '</div>';
+        }).join('') + '<div class="tx-conclusion"><b>结论：</b>' + esc(data.conclusion) + '</div>';
+      }).catch(function (e) { status.textContent = '运行失败：' + e.message; });
+    }
+    q(root, '#mq-run').addEventListener('click', run);
+    run();
+  };
 })();

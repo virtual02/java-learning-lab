@@ -1,0 +1,95 @@
+{
+  "id": "spring-tx",
+  "title": "Spring 事务：传播行为与失效场景",
+  "tagline": "为什么加了 @Transactional 还是没有回滚",
+  "phase": "阶段三 · 工程与框架",
+  "tags": ["Spring", "事务"],
+  "demoKey": "tx",
+  "demoTitle": "实时演示：真实 H2 + Spring 代理，看回滚、REQUIRES_NEW 与自调用",
+  "project": "对应演示：TxDemoService + TxDemoController（Spring JDBC + H2）",
+  "concept": "事务解决的是“一组数据库操作要么全成功、要么全失败”，满足 **ACID**：原子性、一致性、隔离性、持久性。Spring 并不自己实现事务，而是对 JDBC 的 `Connection` 事务（`setAutoCommit(false)` → 执行 → `commit` / `rollback`）做**声明式封装**：核心接口是 `PlatformTransactionManager`，用 JDBC 时实现类为 `DataSourceTransactionManager`。\n\n`@Transactional` 生效靠的是 **AOP 代理**：Spring 为 Bean 创建代理对象（有接口默认 JDK 动态代理，Spring Boot 2.x 默认 `proxyTargetClass=true` 用 CGLIB），方法调用经过 `TransactionInterceptor`，在目标方法执行前开启事务、执行后提交、抛异常时回滚。事务连接通过 `TransactionSynchronizationManager` 绑定在 **ThreadLocal** 上，所以同一个事务里所有 DAO 拿到的是同一个 `Connection`。\n\n三个最常用的属性：\n\n- **rollbackFor**：默认只对 `RuntimeException` 和 `Error` 回滚，**受检异常默认提交**；要改就写 `@Transactional(rollbackFor = Exception.class)`。\n- **propagation（传播行为）**：`REQUIRED`（默认，有事务就加入、没有就新建）、`REQUIRES_NEW`（挂起外层事务，新建一个独立事务，内外互不影响）、`NESTED`（保存点，外层回滚会带着内层回滚）、`SUPPORTS`、`NOT_SUPPORTED`、`MANDATORY`、`NEVER`。\n- **isolation（隔离级别）**：`DEFAULT`、`READ_UNCOMMITTED`、`READ_COMMITTED`、`REPEATABLE_READ`、`SERIALIZABLE`，分别对应脏读、不可重复读、幻读的取舍。\n\n最常见的“事务失效”原因：**同类内部 this 调用**（不经过代理）、方法不是 `public`、类是 `final` 或方法是 `static`/`final`（CGLIB 无法重写）、对象不是 Spring 管理的 Bean（自己 `new` 的）、异常被 `try-catch` 吞掉、抛的是受检异常却没配 `rollbackFor`、在子线程里执行（ThreadLocal 不跨线程）、数据库引擎不支持事务（如 MySQL 的 MyISAM）。另外**长事务**会长时间占用连接和行锁、回滚代价大，事务里不要做 RPC、HTTP、发 MQ 或大批量循环。",
+  "deep": [
+    {
+      "title": "自调用为什么失效：代理对象与原始对象不是同一个",
+      "body": "Spring 的事务增强发生在代理对象上，只有**从代理进入**的调用才会被 `TransactionInterceptor` 拦截：\n\n```java\n@Service\npublic class OrderService {\n    public void outer() {\n        this.inner();       // this 是原始对象，不是代理，注解不生效\n    }\n\n    @Transactional\n    public void inner() {\n        jdbc.update(\"insert into tx_account(name) values ('A')\");\n        throw new RuntimeException(\"模拟业务异常\");\n    }\n}\n```\n\n调用 `orderService.outer()` 时，代理只看到 `outer()` 上没有 `@Transactional`，直接放行；进入原始对象后 `this.inner()` 绕过了代理，`inner()` 上的注解被完全忽略，每条 SQL 在自动提交模式下各自提交，异常抛出后数据仍然留在库里。\n\n正确的写法有三种：\n\n1. **拆到另一个 Bean**：`outer` 调用注入的 `InnerService.inner()`，走对方的代理；\n2. **注入自身代理**：`@Autowired @Lazy private OrderService self;` 然后 `self.inner()`；\n3. **编程式事务**：注入 `TransactionTemplate`，`template.execute(status -> { ... })`，不依赖代理，最不容易踩坑。\n\n同理，`private` 方法（CGLIB 无法重写）、`final` 类/方法、`static` 方法上的 `@Transactional` 都不会生效；单元测试里直接 `new` 出来的对象也不会有事务。演示中“自调用”场景会真实插入一行然后抛异常，最终数据仍在表中，而普通 `@Transactional` 场景则回滚为空。"
+    },
+    {
+      "title": "七种传播行为与 REQUIRED vs REQUIRES_NEW 的真实数据",
+      "body": "| 传播行为 | 外层有事务时 | 外层无事务时 | 典型用途 |\n|---|---|---|---|\n| `REQUIRED` | 加入外层事务 | 新建事务 | 默认，绝大多数业务 |\n| `REQUIRES_NEW` | 挂起外层，新建独立事务 | 新建事务 | 日志、消息记录，外层回滚也不影响它 |\n| `NESTED` | 在外层里建保存点 | 新建事务 | 部分失败可回滚到保存点 |\n| `SUPPORTS` | 加入外层 | 以非事务方式执行 | 查询方法 |\n| `NOT_SUPPORTED` | 挂起外层 | 非事务执行 | 耗时的非事务操作 |\n| `MANDATORY` | 加入外层 | 抛异常 | 必须在事务中调用 |\n| `NEVER` | 抛异常 | 非事务执行 | 禁止在事务中调用 |\n\n演示里的场景是：外层 `REQUIRED` 先插入 `A-outer`，再调用另一个 Bean 的 `REQUIRES_NEW` 方法插入 `B-inner`，内层正常提交，然后外层抛异常回滚。结果表里**只剩 `B-inner`**——内层事务已经独立提交，不受外层回滚影响。如果内层改成 `REQUIRED`，它就加入外层事务，外层回滚时 `A`、`B` 一起消失。\n\n还有一个容易忽略的坑：外层 `REQUIRED` 调用内层 `REQUIRED`，内层抛出 `RuntimeException` 后**被外层 `catch` 住并继续提交**。此时内层代理已经把共享事务标记为 **rollback-only**，外层提交时会抛 `UnexpectedRollbackException: Transaction rolled back because it has been marked as rollback-only`，数据全部回滚。若希望“内层失败不影响外层”，应改用 `REQUIRES_NEW` 或 `NESTED`；若希望一起回滚，就不要吞掉异常。"
+    },
+    {
+      "title": "隔离级别、MVCC 与长事务：事务不是免费的",
+      "body": "| 隔离级别 | 脏读 | 不可重复读 | 幻读 | 说明 |\n|---|---|---|---|---|\n| `READ_UNCOMMITTED` | 可能 | 可能 | 可能 | 几乎不用 |\n| `READ_COMMITTED` | 否 | 可能 | 可能 | Oracle、PostgreSQL 默认 |\n| `REPEATABLE_READ` | 否 | 否 | InnoDB 靠 MVCC + 间隙锁基本避免 | MySQL 默认 |\n| `SERIALIZABLE` | 否 | 否 | 否 | 串行执行，并发最低 |\n\nInnoDB 在 `REPEATABLE_READ` 下通过 **MVCC**（每行隐藏的 `trx_id` + undo log + ReadView）实现一致性读：普通 `SELECT` 不加锁，读的是事务开始时的快照；`UPDATE`/`DELETE`/`SELECT ... FOR UPDATE` 走当前读并加锁。Spring 的 `isolation` 最终会映射成 `Connection.setTransactionIsolation`，所以效果取决于数据库和存储引擎——MyISAM 根本不支持事务，配了也白配。\n\n**长事务的危害**：长时间占用数据库连接（连接池耗尽）、持有行锁/间隙锁导致其他事务阻塞或死锁、undo log 膨胀、回滚耗时长。实践原则：\n\n- `@Transactional` 只加在 Service 的写方法上，事务里只做数据库操作；\n- 发 MQ、调 RPC、发短信、写缓存放到事务**提交之后**：用 `TransactionSynchronizationManager.registerSynchronization` 的 `afterCommit`，或 `@TransactionalEventListener(phase = AFTER_COMMIT)`；\n- 大事务拆小：分批处理、异步化、把只读查询移出事务；\n- 给事务设置 `timeout`，避免慢 SQL 拖垮连接池。"
+    }
+  ],
+  "points": [
+    "`@Transactional` 基于 AOP 代理 + ThreadLocal 绑定 Connection；只有经过代理的调用才生效。",
+    "默认只对 RuntimeException 和 Error 回滚，受检异常默认提交，需要 `rollbackFor = Exception.class`。",
+    "REQUIRED 加入现有事务（外层回滚会一起回滚）；REQUIRES_NEW 挂起外层新建独立事务，内层提交后不受外层回滚影响。",
+    "REQUIRED 内层抛异常被外层 catch 后，共享事务已被标记 rollback-only，外层提交会抛 UnexpectedRollbackException。",
+    "自调用、private/final/static 方法、非 Spring Bean、异常被吞、子线程都会让事务失效。",
+    "隔离级别映射到数据库，MySQL InnoDB 默认 REPEATABLE_READ 靠 MVCC + 间隙锁实现；MyISAM 不支持事务。",
+    "长事务占用连接和锁，RPC、MQ、缓存操作应放到事务提交之后（afterCommit / AFTER_COMMIT 事件）。"
+  ],
+  "code": "// 1. 默认只回滚 RuntimeException / Error\n@Transactional\npublic void createOrder() {\n    orderMapper.insert(order);\n    throw new RuntimeException(\"库存不足\");   // 回滚\n}\n\n// 2. 受检异常要显式指定 rollbackFor\n@Transactional(rollbackFor = Exception.class)\npublic void importFile() throws IOException {\n    orderMapper.insert(order);\n    throw new IOException(\"文件格式错误\");      // 不配 rollbackFor 会提交\n}\n\n// 3. REQUIRES_NEW：内层独立事务，外层回滚不影响它\n@Service\npublic class InnerService {\n    @Transactional(propagation = Propagation.REQUIRES_NEW)\n    public void recordLog(String msg) { logMapper.insert(msg); }\n}\n\n@Transactional\npublic void outer() {\n    orderMapper.insert(order);\n    innerService.recordLog(\"下单\");   // 另一个 Bean，经过代理\n    throw new RuntimeException(\"外层失败\"); // 只回滚 order，日志保留\n}\n\n// 4. 事务提交后再做副作用（发 MQ、写缓存）\nTransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {\n    @Override public void afterCommit() { mqProducer.send(event); }\n});\n\n// 5. 编程式事务：不依赖代理，自调用也不会失效\ntransactionTemplate.execute(status -> {\n    orderMapper.insert(order);\n    return null;\n});",
+  "pitfalls": [
+    "同类内部 `this.method()` 调用 `@Transactional` 方法：不经过代理，事务不生效，应拆到另一个 Bean、注入自身代理或改用 `TransactionTemplate`。",
+    "`@Transactional` 加在 `private`、`final`、`static` 方法或 `final` 类上：CGLIB/JDK 代理无法拦截或重写，注解被静默忽略。",
+    "方法里 `try-catch` 把异常吞掉不再抛出：事务拦截器感知不到异常，照常提交；需要回滚时要么重新抛出，要么 `TransactionAspectSupport.currentTransactionStatus().setRollbackOnly()`。",
+    "抛出受检异常却没配 `rollbackFor`：默认只回滚运行时异常，`IOException` 等受检异常会导致事务提交。",
+    "在外层 `REQUIRED` 里 `catch` 内层 `REQUIRED` 抛出的异常后继续提交：共享事务已被标记 rollback-only，最终抛 `UnexpectedRollbackException` 且全部回滚。",
+    "在事务方法里开子线程做数据库操作：ThreadLocal 中的连接不跨线程，子线程是独立的新连接、新事务，外层回滚管不到它。",
+    "在事务中调用 RPC、发 MQ、写 Redis：外部系统无法随数据库一起回滚，应放到 `afterCommit` 或 `@TransactionalEventListener(AFTER_COMMIT)` 中，并配合本地消息表保证可靠。",
+    "把 `@Transactional` 标在 Controller 或大方法上：事务范围过大导致长事务、连接池耗尽、锁等待；事务应只包住数据库写操作。"
+  ],
+  "interview": [
+    {
+      "q": "@Transactional 是怎么生效的？",
+      "a": "Spring 启动时扫描到 @Transactional 方法，会用 AOP 为目标 Bean 创建代理（有接口默认 JDK 动态代理，Spring Boot 2.x 默认 CGLIB）。调用经过代理时，TransactionInterceptor 通过 PlatformTransactionManager（JDBC 下是 DataSourceTransactionManager）开启事务，把 Connection 绑定到 ThreadLocal；方法正常返回则提交，抛出符合条件的异常则回滚。所以只有经过代理的调用才会生效。"
+    },
+    {
+      "q": "@Transactional 在哪些情况下会失效？",
+      "a": "常见的有：同类内部 this 调用（不经过代理）、private/final/static 方法或 final 类、对象不是 Spring Bean（自己 new）、异常被 try-catch 吞掉、抛受检异常未配 rollbackFor、子线程中执行（ThreadLocal 不跨线程）、传播行为配错、数据库引擎不支持事务（MyISAM）。排查时先确认调用是否经过代理，再看异常类型和是否被吞。"
+    },
+    {
+      "q": "REQUIRED 和 REQUIRES_NEW 有什么区别？",
+      "a": "REQUIRED 是默认行为：当前有事务就加入，没有就新建，内外层共用同一个物理事务，外层回滚内层也回滚。REQUIRES_NEW 会挂起外层事务、新建一个独立事务，内层提交后即使外层回滚也不受影响，适合记录日志、消息等不想被外层失败牵连的操作。代价是占用两个数据库连接，高并发下要注意连接池。"
+    },
+    {
+      "q": "为什么内层 REQUIRED 抛异常被外层 catch 后，外层提交会抛 UnexpectedRollbackException？",
+      "a": "内层方法加入的是同一个事务，它抛出 RuntimeException 时内层代理会调用 rollback 把共享事务标记为 rollback-only；外层 catch 住异常后尝试提交，事务管理器发现只读标记已变为 rollback-only，不能提交，于是抛 UnexpectedRollbackException 并整体回滚。解决方式是不要吞异常，或内层改用 REQUIRES_NEW/NESTED。"
+    },
+    {
+      "q": "默认对哪些异常回滚？受检异常怎么处理？",
+      "a": "默认只对 RuntimeException 和 Error 回滚，受检异常（Exception 的非运行时子类，如 IOException）不会触发回滚，事务照常提交。需要受检异常也回滚时配置 @Transactional(rollbackFor = Exception.class)，或在 catch 中手动 setRollbackOnly。"
+    },
+    {
+      "q": "Spring 事务的隔离级别有哪些？MySQL 默认是哪个？",
+      "a": "有 DEFAULT（跟数据库一致）、READ_UNCOMMITTED、READ_COMMITTED、REPEATABLE_READ、SERIALIZABLE。MySQL InnoDB 默认是 REPEATABLE_READ，通过 MVCC 的一致性读 + 间隙锁避免幻读；Oracle、PostgreSQL 默认 READ_COMMITTED。Spring 的隔离级别最终映射到 JDBC Connection 的 setTransactionIsolation，效果由数据库和存储引擎决定。"
+    },
+    {
+      "q": "事务里发 MQ 消息或调 RPC 有什么问题？怎么解决？",
+      "a": "数据库事务只能回滚数据库操作，MQ 和 RPC 是外部系统，事务回滚时消息已经发出无法撤回，会出现“消息发了但数据回滚了”或“数据提交了但消息没发”。做法是把副作用放到事务提交之后（TransactionSynchronization.afterCommit 或 @TransactionalEventListener(AFTER_COMMIT)），并配合本地消息表、事务消息或定时补偿保证最终一致。"
+    }
+  ],
+  "quiz": [
+    {
+      "q": "一个 `@Transactional` 方法先插入一条记录，然后抛出 `IOException`（受检异常），默认情况下会怎样？",
+      "options": ["回滚，因为方法抛出了异常", "提交，因为默认只对 RuntimeException 和 Error 回滚", "编译错误", "先回滚再重试"],
+      "answer": 1,
+      "explain": "Spring 默认只在抛出 RuntimeException 或 Error 时回滚，受检异常默认提交；需要回滚应配置 @Transactional(rollbackFor = Exception.class)。"
+    },
+    {
+      "q": "外层事务（REQUIRED）调用另一个 Bean 的 REQUIRES_NEW 方法插入 B，内层成功提交后外层抛异常回滚，B 会怎样？",
+      "options": ["一起回滚", "保留在数据库中，因为内层是独立事务已提交", "抛 UnexpectedRollbackException", "取决于隔离级别"],
+      "answer": 1,
+      "explain": "REQUIRES_NEW 会挂起外层、新建独立事务，内层提交后不受外层回滚影响，所以 B 保留，外层的其他操作回滚。"
+    },
+    {
+      "q": "下列哪种情况 `@Transactional` 不会生效？",
+      "options": ["通过注入的代理调用另一个 Bean 的 @Transactional 方法", "同一个类中 outer() 用 this.inner() 调用 @Transactional 的 inner()", "public 方法通过接口代理调用", "用 TransactionTemplate 编程式开启事务"],
+      "answer": 1,
+      "explain": "this 调用不经过代理，事务拦截器无法介入，注解不生效；跨 Bean 调用、代理调用和 TransactionTemplate 都能正常开启事务。"
+    }
+  ]
+}

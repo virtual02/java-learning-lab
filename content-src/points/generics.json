@@ -1,0 +1,89 @@
+{
+  "id": "generics",
+  "title": "泛型与类型擦除",
+  "tagline": "编译期的类型安全，运行时为什么“消失”了",
+  "phase": "阶段一 · 语言地基",
+  "tags": ["泛型", "语言基础"],
+  "demoKey": "generics",
+  "demoTitle": "实时演示：反射验证擦除、桥方法与 Signature 属性",
+  "project": "对应演示：GenericsDemoController",
+  "concept": "泛型（Generics）是把**类型**当作参数来使用的语法：定义类、接口、方法时先不写死具体类型，由使用时传入。它带来的直接收益是**编译期类型检查**和**消除强制类型转换**，让 `List<String>` 这样的集合在取出元素时不用再 `(String)` 强转。\n\n但 Java 的泛型是**类型擦除（Type Erasure）**实现的：泛型信息只存在于编译期，编译后的字节码里 `List<String>` 和 `List<Integer>` 都是 `List`，类型参数被擦除为 `Object`（有上界时擦除为上界，如 `<T extends Number>` 擦除为 `Number`）。这是 Java 5 引入泛型时为兼容已有字节码做的取舍——同一套 JVM 不需要为泛型新增类型系统。\n\n擦除带来的限制很典型：不能 `new T()`、不能 `new T[]`、不能对泛型做 `instanceof`（`list instanceof List<String>` 编译报错）、基本类型不能作为类型参数（只能 `List<Integer>` 而非 `List<int>`）、类的静态成员不能使用类级别的类型参数。\n\n擦除不等于信息全丢：类、字段、方法签名上的泛型信息会保留在 class 文件的 **Signature 属性**里，反射的 `getGenericSuperclass()`、`getGenericType()`、`getGenericInterfaces()` 能读出来，Spring 的 `ParameterizedTypeReference`、Jackson 的 `TypeReference` 正是靠这一点在运行时还原泛型类型；而局部变量的泛型信息不会保留。\n\n通配符是泛型灵活性的关键：`? extends T` 表示上界（只能读，不能写，Producer Extends），`? super T` 表示下界（只能写，读出是 Object，Consumer Super），即 **PECS 原则**。泛型方法、有界类型参数（`<T extends Comparable<T>>`）和类型推断（菱形运算符 `<>`）让 API 既安全又好用。",
+  "deep": [
+    {
+      "title": "擦除后到底变成了什么：源码与运行时的对照",
+      "body": "| 源码中的类型 | 擦除后 | 运行时 `getClass()` |\n|---|---|---|\n| `List<String>` | `List` | `java.util.ArrayList` |\n| `List<Integer>` | `List` | `java.util.ArrayList` |\n| `class Box<T>` 的字段 `T value` | `Object value` | 字段类型 `Object` |\n| `class NumBox<T extends Number>` 的 `T value` | `Number value` | 字段类型 `Number` |\n| `class Cmp<T extends Comparable<T>>` 的 `T value` | `Comparable value` | 字段类型 `Comparable` |\n| `List<String>` 局部变量 | 无任何泛型痕迹 | 只剩 `List` |\n\n规则是：**无界类型参数擦除为 `Object`，有界类型参数擦除为它的第一个上界**；泛型参数如果出现在方法签名里，编译器会在必要时插入强制类型转换。下面的实验可以现场验证：\n\n```java\nList<String> a = new ArrayList<String>();\nList<Integer> b = new ArrayList<Integer>();\nSystem.out.println(a.getClass() == b.getClass()); // true\n\nclass Holder {\n    List<String> names;\n    Map<String, Integer> scores;\n}\nField f = Holder.class.getDeclaredField(\"names\");\nSystem.out.println(f.getType());        // interface java.util.List（擦除后）\nSystem.out.println(f.getGenericType()); // java.util.List<java.lang.String>（Signature 保留）\n```\n\n`getType()` 看到的是擦除后的原始类型，`getGenericType()` 返回 `ParameterizedType`，说明泛型信息保存在 class 文件的 Signature 属性中——这就是“编译期擦除、元数据保留”。"
+    },
+    {
+      "title": "桥方法：为什么子类会多出一个 compareTo(Object)",
+      "body": "考虑一个实现 `Comparable<StringBox>` 的类：\n\n```java\nclass StringBox implements Comparable<StringBox> {\n    public int compareTo(StringBox other) { return 0; }\n}\n```\n\n接口 `Comparable<T>` 擦除后是 `Comparable`，其中抽象方法签名是 `compareTo(Object)`；而子类只写了 `compareTo(StringBox)`，参数类型不同，不构成重写。为了让多态分派正常工作，编译器会自动生成一个**桥方法（bridge method）**：\n\n```java\npublic int compareTo(Object o) {\n    return compareTo((StringBox) o);   // 编译器生成，带 ACC_BRIDGE 标志\n}\n```\n\n用反射调用 `StringBox.class.getDeclaredMethods()` 会看到两个 `compareTo`：一个是 `compareTo(StringBox)`，另一个是 `compareTo(Object)` 且 `isBridge() == true`。桥方法是编译器“补”出来的适配层，保证 `Comparable c = new StringBox(); c.compareTo(other)` 能调到子类实现。同时 `getGenericInterfaces()` 返回 `Comparable<StringBox>`，说明接口上的泛型实参也保留在 Signature 中。理解桥方法后，面试里“为什么子类方法反射多出一个 Object 参数的方法”“为什么重写泛型方法会有编译生成的桥接方法”就不再奇怪。"
+    },
+    {
+      "title": "PECS 与通配符：extends 读、super 写，以及数组协变的教训",
+      "body": "泛型是**不变（invariant）**的：`List<Object>` 不是 `List<String>` 的父类型，`List<Object> list = new ArrayList<String>()` 编译不通过——否则就能往里面 add 一个 Object，破坏原本的类型安全。需要灵活接受“某种子类型”时用通配符：\n\n- `List<? extends Number>`：元素类型是 Number 的某个子类，**可以读**（读出来当 Number 用），**不能写**（编译器不知道具体是 Integer 还是 Double），`add` 除 null 外都编译报错；\n- `List<? super Integer>`：元素类型是 Integer 的某个父类，**可以写** Integer 及其子类，**读出来只能是 Object**。\n\n这就是 **PECS：Producer Extends, Consumer Super**——生产者（只读出数据）用 `extends`，消费者（只写入数据）用 `super`。JDK 里的经典签名：\n\n```java\n// 把 src 拷进 dest：src 是生产者、dest 是消费者\npublic static <T> void copy(List<? super T> dest, List<? extends T> src)\n// 比较器：Comparator<? super T> 可以接受 T 或其父类的比较器\npublic static <T> T max(Collection<? extends T> coll, Comparator<? super T> comp)\n```\n\n对比数组：Java 数组是**协变**的，`Object[] arr = new String[1]` 能编译通过，但运行时往里面放 Integer 会抛 `ArrayStoreException`——类型错误被推迟到运行期；泛型选择不变 + 通配符，把这类错误挡在编译期。"
+    }
+  ],
+  "points": [
+    "泛型只存在于编译期，运行时被擦除：`List<String>` 与 `List<Integer>` 是同一个类。",
+    "无界类型参数擦除为 `Object`，有界类型参数擦除为第一个上界。",
+    "泛型信息保留在类、字段、方法签名的 Signature 属性中，可通过 `getGenericType()` 等反射读取；局部变量不保留。",
+    "不能 `new T()`、`new T[]`、`instanceof List<String>`，基本类型不能作类型参数。",
+    "编译器为泛型重写生成桥方法，保证擦除后的多态分派正确，反射可见 `isBridge()`。",
+    "通配符遵循 PECS：`? extends T` 只读（生产者），`? super T` 只写（消费者）。",
+    "泛型是不变的，数组是协变的；数组的协变会把类型错误推迟成运行时的 `ArrayStoreException`。"
+  ],
+  "code": "// 1. 擦除：不同泛型实参，运行时是同一个类\nList<String> a = new ArrayList<String>();\nList<Integer> b = new ArrayList<Integer>();\nSystem.out.println(a.getClass() == b.getClass()); // true\n\n// 2. 反射绕过编译期检查（堆污染 heap pollution）\nList<String> list = new ArrayList<String>();\nMethod add = List.class.getMethod(\"add\", Object.class);\nadd.invoke(list, 123);          // 运行时成功放进 Integer\n// String s = list.get(0);      // 取出时才抛 ClassCastException\n\n// 3. 反射读取字段上的泛型（Signature 属性）\nclass Holder { List<String> names; Map<String, Integer> scores; }\nField f = Holder.class.getDeclaredField(\"names\");\nSystem.out.println(f.getType());        // interface java.util.List\nSystem.out.println(f.getGenericType()); // java.util.List<java.lang.String>\n\n// 4. 有界类型参数擦除到第一个上界\nclass NumBox<T extends Number> { T value; }  // 字段类型变成 Number\n\n// 5. PECS：生产者 extends，消费者 super\nstatic <T> void copy(List<? super T> dest, List<? extends T> src) {\n    for (T t : src) { dest.add(t); }\n}\nstatic <T extends Comparable<? super T>> T max(Collection<? extends T> c) { /* ... */ }",
+  "pitfalls": [
+    "以为 `List<String>` 和 `List<Integer>` 运行时不同：用 `getClass()` 比较是同一个 `ArrayList`，基于泛型的类型判断在运行时做不到。",
+    "用 `instanceof List<String>` 做判断：编译直接报错，只能写 `instanceof List<?>` 或 `instanceof List`。",
+    "把 `List<Object>` 当成 `List<String>` 的父类接收参数：泛型不变，方法参数应写 `List<?>` 或 `List<? extends T>`。",
+    "以为 `getGenericType()` 万能：只有类、字段、方法签名等声明处的泛型信息会保留，局部变量的泛型信息已被擦除。",
+    "在泛型方法里创建泛型数组：`new T[10]`、`new List<String>[10]` 都不允许，需要传入 `Class<T>` 或使用集合替代，并注意 `@SafeVarargs` 只适用于无法被重写的可变参数方法。",
+    "把原始类型（raw type）和泛型混用：`List list = new ArrayList<String>(); list.add(1);` 编译器只给警告，运行时才在取出处抛 `ClassCastException`，即堆污染。"
+  ],
+  "interview": [
+    {
+      "q": "Java 泛型为什么要设计成类型擦除？",
+      "a": "为了向后兼容：Java 5 引入泛型时已有大量字节码和第三方库，如果泛型生成新类型，旧代码和 JVM 都要改。擦除让 `List<String>` 和 `List<Integer>` 在运行时都是 `List`，新代码能调用旧代码、旧代码也能调用新代码（raw type），JVM 无需改动。代价是运行期拿不到泛型实参，需要靠 Signature 属性反射或显式传入 `Class<T>`。"
+    },
+    {
+      "q": "类型擦除后，泛型信息完全消失了吗？",
+      "a": "没有完全消失。类声明、字段、方法参数和返回类型上的泛型信息会写进 class 文件的 Signature 属性，运行时可以通过 `getGenericSuperclass()`、`getGenericType()`、`getGenericInterfaces()`、`getGenericParameterTypes()` 读取，Spring 的 `ParameterizedTypeReference`、Jackson 的 `TypeReference` 就依赖这一点。真正丢失的是局部变量、对象实例上的泛型实参，以及 `new T()` 这类运行期需要的类型。"
+    },
+    {
+      "q": "什么是桥方法？为什么会生成它？",
+      "a": "桥方法是编译器为保证泛型擦除后的多态分派而生成的合成方法。例如子类实现 `Comparable<StringBox>`，擦除后接口方法是 `compareTo(Object)`，子类只写了 `compareTo(StringBox)`，编译器就补一个 `compareTo(Object)` 桥方法，内部把参数强转成 `StringBox` 再调用真正的实现。反射可以看到它并带有 `isBridge()` 标记。"
+    },
+    {
+      "q": "`List<? extends T>` 和 `List<? super T>` 有什么区别？",
+      "a": "`? extends T` 是上界通配符，列表元素是 T 或其子类，适合读取（取出可赋给 T），不能 add（编译器不知道具体子类型）；`? super T` 是下界通配符，列表元素是 T 或其父类，适合写入 T 及其子类，但读出只能是 Object。口诀是 PECS：Producer Extends，Consumer Super。典型例子是 `Collections.copy(List<? super T> dest, List<? extends T> src)`。"
+    },
+    {
+      "q": "为什么不能创建泛型数组，比如 `new List<String>[10]`？",
+      "a": "数组是协变的且运行时会做元素类型检查，而泛型是不变的且被擦除。若允许创建，`List<String>[] arr = new List<String>[10]` 向上转型为 `Object[]` 后可以放入 `List<Integer>`，运行时的数组检查看到的是擦除后的 `List`，无法发现类型不匹配，取出时才会抛 `ClassCastException`，破坏类型安全。因此编译器禁止泛型数组创建，改用集合或 `(List<String>[]) new List<?>[10]` 并承担未检查警告。"
+    },
+    {
+      "q": "`Class<T>` 和 `T` 在反射、框架里为什么经常一起出现？",
+      "a": "因为擦除后运行期拿不到 T，只能通过 `Class<T>` 对象把类型显式传进来，比如 `TypeReference<T>` 的匿名子类写法：`new TypeReference<List<User>>() {}` 之所以能拿到 `List<User>`，是因为匿名子类的父类签名 `TypeReference<List<User>>` 被编译器写进了 Signature，反射 `getGenericSuperclass()` 就能还原。框架用这种“继承 + Signature”的技巧绕开局部变量泛型擦除。"
+    }
+  ],
+  "quiz": [
+    {
+      "q": "以下代码输出什么？\n`List<String> a = new ArrayList<>(); List<Integer> b = new ArrayList<>(); System.out.println(a.getClass() == b.getClass());`",
+      "options": ["true", "false", "编译错误", "运行时抛 ClassCastException"],
+      "answer": 0,
+      "explain": "泛型在编译后被擦除，`a` 和 `b` 的运行时类型都是 `ArrayList`，`getClass()` 返回同一个 Class 对象，所以是 true。"
+    },
+    {
+      "q": "`class Box<T extends Number> { T value; }` 中字段 `value` 擦除后的类型是？",
+      "options": ["Object", "Number", "T", "Comparable"],
+      "answer": 1,
+      "explain": "有界类型参数擦除为它的第一个上界，`T extends Number` 擦除后就是 Number；无界 `<T>` 才会擦除为 Object。"
+    },
+    {
+      "q": "方法签名 `void fill(List<? super Integer> list)` 中，下列哪个操作可以编译通过？",
+      "options": ["list.add(new Integer(1))", "Integer x = list.get(0)", "list.add(new Object())", "list.add(new Number())"],
+      "answer": 0,
+      "explain": "`? super Integer` 表示元素类型是 Integer 或其父类，可以写入 Integer 及其子类；读出来只能赋给 Object，不能直接赋给 Integer；Object 和 Number 不是 Integer 的子类，不能写入。"
+    }
+  ]
+}

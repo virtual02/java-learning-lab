@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 内容完整性守门测试：保证 10 个知识点都达到“加深后”的最低标准，
+ * 内容完整性守门测试：保证 16 个知识点都达到“加深后”的最低标准，
  * 后续删改内容如果导致某个知识点变薄，CI 会直接失败。
  */
 class ContentIntegrityTest {
@@ -42,13 +42,14 @@ class ContentIntegrityTest {
     }
 
     @Test
-    void catalogHasFourPhasesAndTenPoints() {
+    void catalogHasFourPhasesAndSixteenPoints() {
         assertEquals(4, root.get("phases").size());
-        assertEquals(10, POINT_IDS.size(), "应有 10 个知识点");
-        assertEquals(10, root.get("points").size(), "points 字典数量应与目录一致");
+        assertEquals(16, POINT_IDS.size(), "应有 16 个知识点");
+        assertEquals(16, root.get("points").size(), "points 字典数量应与目录一致");
         assertEquals(new HashSet<String>(POINT_IDS), new HashSet<String>(Arrays.asList(
-                "string-pool", "equals-hashcode", "arraylist", "hashmap", "counter",
-                "threadpool", "jvm-memory", "mysql-index", "ioc-circular", "ratelimit")));
+                "string-pool", "equals-hashcode", "generics", "arraylist", "hashmap",
+                "concurrenthashmap", "counter", "aqs", "threadpool", "jvm-memory",
+                "mysql-index", "spring-tx", "ioc-circular", "ratelimit", "redis", "mq")));
     }
 
     @Test
@@ -131,8 +132,9 @@ class ContentIntegrityTest {
             }
         }
         assertEquals(new HashSet<String>(Arrays.asList(
-                "string", "arraylist", "hashmap", "counter", "pool", "jvm", "index", "ioc", "ratelimit"
-        )), demoKeys, "9 个实时演示应一一对应，equals-hashcode 无演示");
+                "string", "generics", "arraylist", "hashmap", "chm", "counter", "aqs", "pool",
+                "jvm", "index", "tx", "ioc", "ratelimit", "redis", "mq"
+        )), demoKeys, "15 个实时演示应一一对应，equals-hashcode 无演示");
     }
 
     @Test
@@ -149,8 +151,8 @@ class ContentIntegrityTest {
             interviews += p.path("interview").size();
             quizzes += p.path("quiz").size();
         }
-        assertTrue(total >= 26_000, "全部正文（概念 + 深入 + 代码）应不少于 2.6 万字，实际 " + total);
-        assertTrue(interviews >= 55, "面试题总数应不少于 55，实际 " + interviews);
-        assertTrue(quizzes >= 30, "自测题总数应不少于 30，实际 " + quizzes);
+        assertTrue(total >= 48_000, "全部正文（概念 + 深入 + 代码）应不少于 4.8 万字，实际 " + total);
+        assertTrue(interviews >= 95, "面试题总数应不少于 95，实际 " + interviews);
+        assertTrue(quizzes >= 45, "自测题总数应不少于 45，实际 " + quizzes);
     }
 }

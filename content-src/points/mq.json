@@ -1,0 +1,96 @@
+{
+  "id": "mq",
+  "title": "消息队列：削峰、可靠投递与幂等消费",
+  "tagline": "消息丢了、重复了、堆积了，分别怎么兜底",
+  "phase": "阶段四 · 实战与冲刺",
+  "tags": ["消息队列", "分布式"],
+  "demoKey": "mq",
+  "demoTitle": "实时演示：内存消息代理，观察失败重试、死信队列与幂等去重",
+  "project": "对应子项目：wheel/mq/MiniBroker 与 MqDemoController",
+  "concept": "消息队列（MQ）在系统里承担三个角色：**解耦**（生产者只管发消息，下游按需订阅）、**异步**（把发短信、写积分、生成报表等慢操作移出主链路，缩短响应时间）、**削峰填谷**（秒杀流量瞬间打进来，先写队列，下游按自己的处理能力慢慢消费）。代价是系统复杂度上升：要处理**消息丢失、重复消费、顺序、堆积**这几类问题。\n\n**消息丢失**可能发生在三个环节：\n\n1. **生产者 → Broker**：网络抖动、Broker 未落盘。解决：RabbitMQ 开启 publisher confirm / return，Kafka 用 `acks=all` + 重试，RocketMQ 用同步发送 + 事务消息；\n2. **Broker 存储**：Broker 宕机丢消息。解决：持久化（durable 队列 + 消息持久化）、多副本（Kafka `replication.factor ≥ 2`、`min.insync.replicas ≥ 2`）；\n3. **Broker → 消费者**：消费成功但还没处理完就 ack、或处理失败自动 ack 丢消息。解决：**关闭自动 ack，处理成功后手动 ack**，失败进入重试。\n\n**重复消费**几乎不可避免（At least once 是常态：消费者处理成功但 ack 前宕机，消息会被重投）。所以消费端必须**幂等**：用消息 ID / 业务唯一键做去重表或唯一索引，`INSERT IGNORE` 或 `ON DUPLICATE KEY`；或者用状态机 CAS（`UPDATE order SET status = PAID WHERE id = ? AND status = UNPAID`），影响行数为 0 说明已处理过。\n\n**重试与死信**：消费失败重试 N 次（带退避）后仍失败，投递到**死信队列（DLQ）**，由人工或补偿任务处理，避免一条坏消息无限重试阻塞整个队列。**顺序消息**：全局有序需要单分区单消费者串行处理，代价是吞吐低；更常用**局部有序**，按业务键（如订单 ID）哈希到同一队列/分区，消费端单线程处理该分区。**消息堆积**：消费者扩容、批量消费、优化单条处理逻辑、临时转存到对象存储再离线处理，并监控消费延迟（lag）。",
+  "deep": [
+    {
+      "title": "可靠投递：三个环节分别怎么保证",
+      "body": "| 环节 | 可能丢失的原因 | 保障手段 |\n|---|---|---|\n| 生产者 → Broker | 网络失败、Broker 未确认 | 同步发送 + confirm/`acks=all` + 失败重试；RabbitMQ 开启 publisher confirm 和 mandatory |\n| Broker 存储 | Broker 宕机、未持久化 | 队列和消息持久化、多副本、`min.insync.replicas`、刷盘策略 |\n| Broker → 消费者 | 自动 ack、处理异常仍 ack | 手动 ack（处理成功后再确认）、失败 nack 重试、死信队列 |\n\n只靠 MQ 自身的 confirm 还不够：如果业务数据库提交成功、发送消息前进程挂了，消息就丢了；或者消息先发、事务回滚了，消息就多了。**本地消息表**是经典解法：\n\n```sql\n-- 业务表和消息表在同一个本地事务里\nCREATE TABLE local_message (\n  id BIGINT PRIMARY KEY AUTO_INCREMENT,\n  biz_id VARCHAR(64) NOT NULL UNIQUE,\n  payload TEXT NOT NULL,\n  status TINYINT NOT NULL DEFAULT 0,   -- 0 待发送 1 已发送 2 已消费\n  next_retry_at DATETIME,\n  created_at DATETIME\n);\n```\n\n1. 业务操作和插入 `local_message` 放在同一个数据库事务里提交；\n2. 定时任务（或事务提交后异步）扫描 `status = 0` 的记录发送到 MQ，发送成功更新为 1，失败按退避时间重试；\n3. 消费端处理业务并用 `biz_id` 去重，成功后回写状态或单独记录。\n\n这样把“业务落库”和“消息发送”绑定在同一个本地事务里，再用重试保证最终一定发出；RocketMQ 的**事务消息**（半消息 + 本地事务 + 回查）是同一思想的中间件级实现。"
+    },
+    {
+      "title": "幂等消费：为什么“先查再插”不靠谱",
+      "body": "消费者收到重复消息时，如果直接执行 `insert` 或 `count = count + 1`，就会重复扣款、重复加积分。常见的幂等方案：\n\n```java\n// 方案 1：唯一索引 + INSERT IGNORE（推荐，简单可靠）\n// 去重表：message_id 设为主键或唯一索引\nint rows = jdbc.update(\n    \"INSERT IGNORE INTO mq_consume_log(message_id, created_at) VALUES (?, NOW())\", msgId);\nif (rows == 0) return;      // 已消费过，直接跳过\n// 在同一事务里执行业务操作\n\n// 方案 2：状态机 CAS（适合订单、支付等有状态流转的业务）\nint rows = jdbc.update(\n    \"UPDATE seckill_order SET status = 'PAID' WHERE order_no = ? AND status = 'UNPAID'\", orderNo);\nif (rows == 0) return;      // 已经支付过，幂等返回\n\n// 方案 3：业务唯一键 + upsert\n// INSERT INTO points_log(user_id, biz_id, amount) VALUES (?, ?, ?)\n// ON DUPLICATE KEY UPDATE id = id\n```\n\n**“先查再插”在并发下不幂等**：两个消费者实例同时 `SELECT` 都发现没消费过，然后都执行 `INSERT`，要么都成功（数据重复），要么一个报唯一键冲突（如果没捕获，会触发重试又重复）。正确做法是让**数据库唯一约束**做最终裁决，并捕获 `DuplicateKeyException` 视为“已处理”。\n\n幂等键的选择也很关键：优先用**业务唯一键**（订单号、支付流水号、`biz_id`），而不是只依赖 MQ 的 `messageId`——因为生产者重发时可能生成新的 messageId，但业务键不变。幂等表要定期清理或归档，避免无限增长；幂等判断和业务操作必须在**同一个事务**里，否则会出现“去重记录写入了但业务失败”的中间态。"
+    },
+    {
+      "title": "重试、死信、顺序与堆积：中间件怎么选",
+      "body": "**重试**要设置上限和退避（如 1s、5s、30s、2min），避免瞬时故障把消费者打满；超过次数投递到**死信队列**，记录原因、消息体、重试次数，供人工排查或定时补偿任务重新投递。RabbitMQ 用 TTL + 死信交换机实现延迟重试，RocketMQ 支持延迟级别，Kafka 没有内置重试队列，通常由应用自己写重试 topic。\n\n**顺序消息**：Kafka 只保证**分区内有序**，RabbitMQ 只保证单队列单消费者有序。要保证同一订单的消息按顺序处理，就按 `orderId` 哈希选择队列/分区，并保证该分区只被一个消费者线程处理；全局有序需要单分区单线程，吞吐上不去，实际很少用。\n\n**消息堆积**的排查顺序：先看消费者是否宕机或卡死（线程阻塞、死锁、慢 SQL），再看消费速度是否跟不上生产速度（扩容消费者、批量消费、异步化），最后考虑临时转存或降级。监控上重点关注 **lag（堆积量）**、消费耗时、重试次数和死信数量。\n\n| 中间件 | 模型 | 吞吐 | 延迟 | 特色 | 典型场景 |\n|---|---|---|---|---|---|\n| RabbitMQ | AMQP，推模式 | 万级 | 微秒~毫秒 | 灵活路由、死信、TTL 延迟 | 业务解耦、延迟任务、中小流量 |\n| Kafka | 分区日志，拉模式 | 十万~百万级 | 毫秒 | 高吞吐、分区顺序、回放 | 日志采集、流处理、大数据 |\n| RocketMQ | 队列，推拉结合 | 十万级 | 毫秒 | 事务消息、延迟消息、顺序消息 | 电商、金融、订单链路 |"
+    }
+  ],
+  "points": [
+    "MQ 的三大作用：解耦、异步、削峰填谷；代价是消息丢失、重复、顺序、堆积问题。",
+    "消息丢失分三个环节：生产者确认、Broker 持久化与多副本、消费者手动 ack。",
+    "本地消息表把业务落库与消息记录放在同一本地事务，再靠定时重试保证消息最终发出。",
+    "重复消费用幂等解决：唯一索引/去重表、状态机 CAS、upsert；幂等键优先用业务唯一键。",
+    "“先查再插”并发下不幂等，要让数据库唯一约束做最终裁决并捕获重复键异常。",
+    "失败重试要有上限和退避，超过次数进死信队列，由人工或补偿任务处理。",
+    "顺序消息靠业务键哈希到同一分区 + 单线程消费；消息堆积先查消费者卡死，再扩容与批量消费。",
+    "RabbitMQ 灵活低延迟、Kafka 高吞吐日志流、RocketMQ 擅长事务/延迟/顺序消息。"
+  ],
+  "code": "// ===== 生产者：本地消息表 + 定时补偿 =====\n@Transactional\npublic void createOrder(Order order) {\n    orderMapper.insert(order);                       // 业务落库\n    localMessageMapper.insert(new LocalMessage(      // 同一本地事务\n            order.getOrderNo(), toJson(order), 0));\n}\n\n@Scheduled(fixedDelay = 5000)\npublic void relayPendingMessages() {\n    for (LocalMessage msg : localMessageMapper.selectPending(100)) {\n        try {\n            rabbitTemplate.convertAndSend(\"order.exchange\", \"order.created\", msg.getPayload());\n            localMessageMapper.markSent(msg.getId());\n        } catch (Exception e) {\n            localMessageMapper.backoff(msg.getId()); // 记录重试次数与下次重试时间\n        }\n    }\n}\n\n// ===== 消费者：手动 ack + 幂等 + 重试/死信 =====\n@RabbitListener(queues = \"order.queue\", ackMode = \"MANUAL\")\npublic void onMessage(Message message, Channel channel,\n                      @Header(AmqpHeaders.DELIVERY_TAG) long tag) throws IOException {\n    String msgId = message.getMessageProperties().getMessageId();\n    try {\n        if (!dedupeService.tryMarkConsumed(msgId)) {   // 唯一索引 INSERT IGNORE\n            channel.basicAck(tag, false);              // 重复消息直接确认\n            return;\n        }\n        orderService.handle(message.getBody());        // 业务处理\n        channel.basicAck(tag, false);\n    } catch (Exception e) {\n        // 重新入队会无限循环，生产上应投递到重试队列，超过次数进死信\n        channel.basicNack(tag, false, false);\n    }\n}",
+  "pitfalls": [
+    "消费者开启自动 ack：消息一投递就被确认，业务处理失败或进程崩溃时消息直接丢失；应手动 ack，处理成功后再确认。",
+    "消费端用“先查去重表再插入”做幂等：并发下两个实例可能同时查到未消费，最终重复执行；要用唯一索引或原子 upsert 让数据库裁决。",
+    "失败消息直接 `basicNack(requeue=true)` 无限重入队：坏消息反复重试占满消费者，应该限制重试次数并转入死信队列。",
+    "只依赖 MQ 的 messageId 做幂等键：生产者重发会生成新的 messageId，业务键（订单号、流水号）才是稳定唯一标识。",
+    "把 MQ 当可靠存储而不做持久化与多副本：Broker 重启后消息全丢；队列、消息要持久化，Kafka 要设置副本数与 acks=all。",
+    "在数据库事务提交前就发消息：事务回滚后消息已经发出，下游处理了不存在的数据；应使用本地消息表或事务消息，或注册 afterCommit 再发送。",
+    "认为消息一定按发送顺序到达：多分区/多消费者下顺序无法保证，需要按业务键哈希到同一分区并单线程消费。",
+    "忽略堆积监控：消费者卡死或变慢时没有 lag 告警，等到磁盘打满或消息过期才发现；要监控堆积量、消费耗时和死信数量。"
+  ],
+  "interview": [
+    {
+      "q": "如何保证消息不丢失？",
+      "a": "分三个环节：生产者到 Broker 用同步发送 + confirm / acks=all，失败重试；Broker 端队列和消息持久化、配置多副本（Kafka replication.factor≥2、min.insync.replicas≥2）；消费者关闭自动 ack，业务处理成功后手动 ack，失败 nack 进入重试。业务侧还要解决“数据库提交了但消息没发”的问题，用本地消息表或事务消息，配合定时补偿。"
+    },
+    {
+      "q": "消息重复消费怎么解决？",
+      "a": "重复不可避免（At least once），要让消费端幂等：用消息 ID 或业务唯一键做去重表/唯一索引，插入冲突就视为已消费直接返回；或者用状态机 CAS 更新，影响行数为 0 说明处理过；还可以用 upsert。幂等判断和业务操作要在同一事务里，并且不要用“先查再插”，要靠唯一约束兜底。"
+    },
+    {
+      "q": "什么是本地消息表？它和事务消息有什么区别？",
+      "a": "本地消息表是把业务操作和一条“待发送消息”记录放在同一个本地数据库事务里提交，然后由定时任务扫描待发送记录投递到 MQ，失败重试，从而保证业务成功则消息最终一定发出。事务消息（RocketMQ）是中间件提供的类似机制：先发半消息（消费者不可见），执行本地事务后提交或回滚，超时则由 Broker 回查本地事务状态。前者不依赖中间件特性、实现简单但需要维护表和定时任务；后者由 MQ 保证半消息与回查，实时性更好。"
+    },
+    {
+      "q": "消费失败怎么处理？死信队列有什么用？",
+      "a": "消费失败先按策略重试（有限次数 + 退避，如 1s、5s、30s），超过次数仍失败就投递到死信队列，避免坏消息无限重试阻塞队列。死信消息记录失败原因和重试次数，由人工排查或补偿任务重新投递。RabbitMQ 用 TTL + 死信交换机实现延迟重试，RocketMQ 有延迟消息和 %DLQ% 死信队列。"
+    },
+    {
+      "q": "如何保证消息顺序？",
+      "a": "全局有序需要单分区/单队列 + 单消费者串行处理，吞吐很低。实际常用局部有序：按业务键（如 orderId）哈希选择分区/队列，保证同一业务键的消息进入同一分区，消费端对该分区单线程处理。Kafka 只保证分区内有序，RabbitMQ 只保证单队列单消费者有序，生产端还要注意重试时不要打乱顺序。"
+    },
+    {
+      "q": "消息堆积了怎么处理？",
+      "a": "先定位原因：消费者是否宕机、线程卡死、死锁、慢 SQL 或下游超时；如果是消费速度跟不上，可以扩容消费者（注意分区数要够）、批量消费、优化单条处理逻辑、把非核心步骤异步化；临时可以转存到对象存储或新开临时队列分流。长期要监控 lag、消费耗时和死信数量并设置告警，必要时限流生产端或丢弃非核心消息。"
+    },
+    {
+      "q": "RabbitMQ、Kafka、RocketMQ 怎么选？",
+      "a": "RabbitMQ 基于 AMQP，延迟低、路由灵活（direct/topic/fanout）、死信和 TTL 方便，适合业务解耦、延迟任务和中小流量；Kafka 是分区日志模型、吞吐最高、支持回放，适合日志采集、流处理和大数据场景；RocketMQ 吞吐高且原生支持事务消息、延迟消息、顺序消息，适合电商、金融的订单与交易链路。选型要看吞吐、延迟、是否需要事务/延迟消息以及团队运维成本。"
+    }
+  ],
+  "quiz": [
+    {
+      "q": "消费者处理消息失败时，下列哪种做法最合理？",
+      "options": ["自动 ack，让 MQ 认为已消费", "直接 basicNack(requeue=true) 无限重试", "有限次数重试后投递到死信队列", "忽略异常继续处理下一条"],
+      "answer": 2,
+      "explain": "失败应有限次重试（可带退避），超过次数进入死信队列，避免坏消息无限重试阻塞队列；自动 ack 和忽略异常会丢消息，无限重试会拖垮消费者。"
+    },
+    {
+      "q": "消费端做幂等，下列哪种实现并发下最可靠？",
+      "options": ["先 SELECT 去重表，没有记录再 INSERT", "在内存 Set 中记录已处理的 messageId", "利用去重表唯一索引 INSERT IGNORE，冲突即视为已消费", "在日志里记录 messageId 并人工排查"],
+      "answer": 2,
+      "explain": "并发下“先查再插”存在竞态，两个实例可能同时查到不存在；数据库唯一索引 + INSERT IGNORE（或捕获 DuplicateKeyException）由数据库保证原子性，内存 Set 重启丢失且多实例不共享。"
+    },
+    {
+      "q": "关于消息丢失的三个环节，下列说法正确的是？",
+      "options": ["只要 MQ 开启了持久化就不会丢消息", "生产者需要确认机制，Broker 需要持久化和多副本，消费者需要手动 ack", "消费者自动 ack 更安全", "消息丢失只可能发生在生产者到 Broker 之间"],
+      "answer": 1,
+      "explain": "消息丢失可能发生在生产者到 Broker（需 confirm/acks）、Broker 存储（持久化 + 多副本）、Broker 到消费者（手动 ack）三个环节，需要分别保障，单靠持久化不够。"
+    }
+  ]
+}
