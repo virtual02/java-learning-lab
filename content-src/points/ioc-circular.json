@@ -1,0 +1,94 @@
+{
+  "id": "ioc-circular",
+  "title": "Spring IoC、AOP 与循环依赖",
+  "tagline": "手写一个 mini-Spring 容器看它怎么工作",
+  "phase": "阶段三 · 工程与框架",
+  "tags": ["Spring", "设计模式"],
+  "demoKey": "ioc",
+  "demoTitle": "实时演示：启动 mini-Spring 容器，追踪 Bean 的创建与注入",
+  "project": "对应子项目：wheel/ioc/MiniIocContainer 等",
+  "concept": "**IoC（控制反转）** 把对象的创建与依赖装配从业务代码交给了容器：容器扫描注解（`@Component` / `@Service` / `@Bean`）得到 Bean 定义，负责实例化、属性填充、初始化，最后放入单例池。业务代码面向接口编程，依赖通过 `@Autowired` 注入，生命周期由容器统一管理。\n\n**Bean 生命周期**（简化）：实例化 → 属性填充（依赖注入）→ Aware 回调 → `BeanPostProcessor` 前置处理 → `@PostConstruct` / `InitializingBean.afterPropertiesSet()` → `BeanPostProcessor` 后置处理（**AOP 代理通常在这里生成**）→ 使用 → 销毁（`@PreDestroy` / `DisposableBean`）。默认作用域是单例（singleton）。\n\n**循环依赖**：A 依赖 B，B 又依赖 A。Spring 用**三级缓存**解决单例字段注入的循环依赖：\n\n- 一级 `singletonObjects`：完整成品单例；\n- 二级 `earlySingletonObjects`：提前暴露的半成品；\n- 三级 `singletonFactories`：生成早期引用的 `ObjectFactory`。\n\nA 实例化后先把工厂放入三级缓存；填充属性需要 B，于是先创建 B；B 注入 A 时从三级缓存拿到 A 的早期引用并升级到二级缓存；B 初始化完成，A 也能完成属性填充。这样两个对象都能拿到对方的引用。\n\n**构造器注入无法解决循环依赖**：创建 A 必须先拿到完整的 B 作为构造参数，而 B 又需要 A，两者连实例化都完成不了。Spring Boot 2.6 起默认禁止循环依赖（`spring.main.allow-circular-references=false`），出现环时应该在设计上拆掉（`@Lazy` 注入代理、事件解耦、抽第三个 Bean）。\n\n**AOP** 基于动态代理把日志、事务、缓存等横切逻辑织入方法调用前后：JDK 动态代理基于接口（`Proxy.newProxyInstance`），CGLIB 通过 ASM 生成目标类的子类（要求类和方法非 final），Spring Boot 2.x 默认使用 CGLIB。同一个类里 `this.b()` 直接调用会绕过代理，所以 `@Transactional` 写在被同类方法调用的方法上会失效。\n\n演示里运行手写的 `MiniIocContainer`：扫描组件、实例化、三级缓存提前暴露、字段注入、JDK 代理，每一步都实时记录；把「三级缓存」关掉可以看到循环依赖报错。",
+  "deep": [
+    {
+      "title": "三级缓存源码级流程：doGetBean 做了什么",
+      "body": "核心调用链：`doGetBean` → `getSingleton(beanName, true)` → 未命中则 `createBean` → `doCreateBean`：\n\n1. `createBeanInstance`：反射调用构造器创建原始对象；\n2. `addSingletonFactory(beanName, () -> getEarlyBeanReference(beanName, mbd, bean))`：把**对象工厂**放进三级缓存 `singletonFactories`。工厂里的 `getEarlyBeanReference` 会遍历所有 `SmartInstantiationAwareBeanPostProcessor`（其中 `AbstractAutoProxyCreator` 负责 AOP），**如果需要代理就在这里提前生成代理对象并返回**；\n3. `populateBean`：注入属性。此时若依赖 B，转去创建 B；\n4. B 注入 A 时再次调用 `getSingleton(beanName, true)`，发现三级缓存里有 A 的工厂，执行工厂拿到 A 的引用（可能是代理），把结果放入二级缓存 `earlySingletonObjects`、移出三级缓存；\n5. B 完成初始化进入一级缓存；A 继续填充其余属性、初始化（含后置处理），最后同样进入一级缓存，并清理二级、三级缓存。\n\n整个过程是：一级存成品，二级存提前暴露的半成品/代理，三级存“生产早期引用的工厂”。"
+    },
+    {
+      "title": "为什么需要第三级缓存？去掉会怎样",
+      "body": "如果只是为了打破“A 等 B、B 等 A”的死锁，二级缓存似乎就够了：A 实例化后直接把 `this` 放进二级缓存，B 就能拿到。但这样会在**有 AOP 时出问题**：\n\n- A 可能需要被代理（日志、事务、`@Async`），而代理通常是在初始化阶段的后置处理器里创建的；\n- 如果把原始对象提前暴露给 B，B 注入的是**没被代理的 A**，而容器最终暴露的是**代理后的 A**，两者不是同一个对象，事务、日志等增强就会失效；\n- 如果改成实例化后就立刻创建代理，又可能过早调用后置处理器、而且无法保证代理只创建一次。\n\n第三级缓存用 `ObjectFactory` 把“是否要提前生成代理、什么时候生成”做成懒回调：只有当真的发生循环依赖、被提前引用时才调用 `getEarlyBeanReference`，生成的代理放进二级缓存；这样无论被引用多少次，拿到的都是同一个代理对象，最终容器中也放同一个。没有 AOP 的场景下，第三级缓存确实看起来是多余的，但从框架通用性看它是必需的。"
+    },
+    {
+      "title": "哪些循环依赖解决不了：构造器、prototype 与 @Async",
+      "body": "三级缓存只对**单例 + 字段/setter 注入**生效，以下情况无解或会报错：\n\n- **构造器注入**：实例化都完不成，没有机会放入三级缓存。Spring 官方本身就推荐构造器注入（可保证依赖不为 null、字段 final、便于测试），循环依赖应该通过设计消除；\n- **prototype 作用域**：原型 Bean 不缓存，每次获取都新建，无法提前暴露；\n- **被后置处理器在初始化阶段才包装的 Bean**（典型如 `@Async`、自定义 `BeanPostProcessor`）：提前暴露的是原始对象，最终却要被包装成代理，Spring 会检测到并抛出 `BeanCurrentlyInCreationException`，提示“…has been injected into other beans … in its raw version as part of a circular reference, but has eventually been wrapped”；\n- **Spring Boot 2.6+**：默认 `spring.main.allow-circular-references=false`，升级后会直接启动失败，报 “The dependencies of some of the beans in the application context form a cycle”，需要重构。\n\n拆环的常用手段：在注入点加 `@Lazy`（注入一个代理，真正使用时才初始化）；把方法挪到第三个 Bean 或用 Spring 事件解耦；确实要临时兼容可把 `allow-circular-references` 设为 true，但不建议长期保留。"
+    },
+    {
+      "title": "AOP 代理选择与自调用失效",
+      "body": "Spring AOP 是运行期织入：容器在 Bean 初始化后置处理阶段，用代理对象替换原始对象放入单例池。\n\n- **JDK 动态代理**：要求目标类实现接口，生成实现相同接口的 `$Proxy` 类，只能代理接口中声明的方法；\n- **CGLIB**：通过 ASM 生成目标类的子类并重写方法，不要求接口，但 final 类无法代理、final / private / static 方法无法被增强；\n- Spring 默认“有接口用 JDK，无接口用 CGLIB”；Spring Boot 2.x 默认 `spring.aop.proxy-target-class=true`，统一用 CGLIB，避免按接口注入时的类型问题。\n\n**自调用失效**：`this.b()` 是对象内部直接调用，不经过代理，因此 `b()` 上的 `@Transactional`、`@Cacheable`、`@Async` 都不会生效。常见修复：把 `b()` 移到另一个 Bean；注入自己（`@Autowired @Lazy private XxxService self;`）；或 `AopContext.currentProxy()`（需开启 `exposeProxy=true`）。另外 `private`、`static`、构造器上的事务注解也不生效。"
+    }
+  ],
+  "points": [
+    "IoC 容器负责实例化与依赖注入，代码面向接口编程，降低耦合。",
+    "Bean 默认单例，生命周期：实例化 → 属性填充 → 初始化 → 使用 → 销毁。",
+    "三级缓存：成品池、早期引用池、对象工厂；第三级用于在提前引用时生成 AOP 代理并保证只生成一次。",
+    "三级缓存只解决单例字段/setter 注入的循环依赖；构造器注入、prototype 无解。",
+    "Spring Boot 2.6+ 默认禁止循环依赖，遇到启动报错应重构拆环，而不是长期打开开关。",
+    "JDK 动态代理基于接口，CGLIB 基于子类；Spring Boot 2.x 默认用 CGLIB。",
+    "类内 this 自调用绕过代理，事务/缓存/异步注解会失效。"
+  ],
+  "code": "// 1. 出现循环依赖时，最轻量的缓解：@Lazy 注入代理\n@Service\npublic class OrderServiceImpl implements OrderService {\n    @Autowired\n    @Lazy\n    private UserService userService;\n}\n\n// 2. 同类自调用会让 @Transactional 失效\n@Service\npublic class PayService {\n    public void pay() {\n        this.createRecord();       // 不经过代理 → 事务不生效\n    }\n\n    @Transactional\n    public void createRecord() { /* ... */ }\n}\n\n// 3. 解决自调用：注入自身代理（或把方法拆到另一个 Bean）\n@Service\npublic class PayServiceFixed {\n    @Autowired @Lazy private PayServiceFixed self;\n\n    public void pay() {\n        self.createRecord();       // 通过代理调用 → 事务生效\n    }\n\n    @Transactional\n    public void createRecord() { /* ... */ }\n}",
+  "pitfalls": [
+    "以为三级缓存能解决所有循环依赖：构造器注入、prototype 作用域都无解；`@Async` 等“初始化阶段才包装代理”的 Bean 也会报错。",
+    "Spring Boot 2.6+ 升级后直接打开 allow-circular-references：掩耳盗铃，环依然存在；应 @Lazy、拆 Bean 或用事件解耦。",
+    "同类内部 `this.method()` 调用，以为 `@Transactional` / `@Cacheable` / `@Async` 生效：实际绕过了代理对象。",
+    "一个接口有多个实现类却只写 `@Autowired private XxxService s;`：需要 `@Qualifier`、`@Primary` 或按名称注入，否则启动报 NoUniqueBeanDefinitionException。",
+    "单例 Bean 注入 prototype Bean：只在注入时创建一次，之后每次用到的都是同一个对象；需要 `@Lookup`、`ObjectProvider` 注入工厂。",
+    "把 `@Transactional` 标在 private / 静态 / final 方法或构造器上：代理无法重写这些方法，事务不生效。",
+    "忘记 `@Component` 扫描路径或 Bean 在容器外 `new` 出来，然后疑惑依赖为什么是 null。"
+  ],
+  "interview": [
+    {
+      "q": "Spring 的三级缓存分别是什么，为什么需要第三级？",
+      "a": "一级 `singletonObjects` 存完整成品；二级 `earlySingletonObjects` 存提前暴露的半成品；三级 `singletonFactories` 存生成早期引用的 ObjectFactory。需要第三级是为了在对象被提前引用时，通过工厂的 `getEarlyBeanReference` 生成并缓存 AOP 代理（保证注入给别人的是代理对象，且同一 Bean 的代理只创建一次）；没有 AOP 时二级看起来够用，但框架无法预知是否需要代理。"
+    },
+    {
+      "q": "AOP 中 JDK 代理和 CGLIB 有什么区别？",
+      "a": "JDK 动态代理基于接口和反射生成 `$Proxy` 类，只能代理接口方法；CGLIB 通过 ASM 生成目标类的子类并重写方法，不要求接口，但 final 类/方法无法代理，构造器会被调用两次（代理类实例化时）。Spring 默认有接口用 JDK、无接口用 CGLIB；Spring Boot 2.x 默认统一强制 CGLIB。"
+    },
+    {
+      "q": "构造器注入为什么解决不了循环依赖？Spring 为什么推荐构造器注入？",
+      "a": "构造器注入要求在实例化时就传入完整的依赖对象：创建 A 需要 new B()，创建 B 又需要 new A()，两者都无法完成实例化，三级缓存无法介入（还没对象可暴露）。推荐构造器注入是因为：依赖不可变（可 final）、保证非 null、暴露设计问题（循环依赖在启动时就发现）、便于单元测试；循环依赖本身往往说明职责划分有问题。"
+    },
+    {
+      "q": "Spring Bean 的生命周期是怎样的？BeanPostProcessor 在什么时候起作用？",
+      "a": "实例化（构造器）→ 属性填充（依赖注入）→ Aware 回调（BeanNameAware 等）→ `BeanPostProcessor.postProcessBeforeInitialization` → 初始化（`@PostConstruct`、`afterPropertiesSet`、init-method）→ `postProcessAfterInitialization`（AOP 代理在此生成）→ Bean 就绪使用 → 容器关闭时销毁（`@PreDestroy`、`destroy`）。BeanPostProcessor 可以对所有 Bean 做前后加工，AOP、@Async 等能力都基于它。"
+    },
+    {
+      "q": "@Transactional 在哪些情况下会失效？",
+      "a": "① 类内 `this` 自调用（不经过代理）；② 方法不是 public、或 static / final；③ 异常被 catch 后没有重新抛出（默认只对 RuntimeException / Error 回滚）；④ 抛出的是受检异常（需配置 rollbackFor）；⑤ 类本身没有被 Spring 管理（自己 new 的对象）；⑥ 事务传播行为配置不当；⑦ 数据库引擎不支持事务（如 MyISAM）。"
+    },
+    {
+      "q": "Spring Boot 2.6 之后默认禁止循环依赖，升级后启动报错怎么办？",
+      "a": "报错信息会直接展示依赖环（`┌───┐` 图）。处理原则是重构：把环上公共逻辑抽到第三个 Bean、改用事件或回调解耦、在注入点加 `@Lazy` 生成代理延迟初始化。临时兼容可设置 `spring.main.allow-circular-references=true`，但只应作为过渡。"
+    }
+  ],
+  "quiz": [
+    {
+      "q": "以下哪种情况 Spring 无法解决循环依赖？",
+      "options": ["A 用 @Autowired 字段注入 B，B 用 @Autowired 字段注入 A（默认单例）", "A 和 B 都用构造器注入对方", "A 用 setter 注入 B，B 用字段注入 A（默认单例）", "A 用字段注入 B，B 用 setter 注入 A（默认单例）"],
+      "answer": 1,
+      "explain": "构造器注入时，创建 A 必须先传给构造器一个完整的 B，B 又要 A，实例化都无法完成，三级缓存也无能为力。其他几种都是字段/setter 注入，可以利用提前暴露解决。"
+    },
+    {
+      "q": "JDK 动态代理只能代理什么？",
+      "options": ["任意类", "实现了接口的类", "只有 public 类", "final 类也行"],
+      "answer": 1,
+      "explain": "JDK 动态代理基于 `Proxy.newProxyInstance(ClassLoader, interfaces, InvocationHandler)`，生成的代理类实现相同接口，只能代理接口中声明的方法；没有接口的类要用 CGLIB。"
+    },
+    {
+      "q": "同一个 Service 类中，方法 a() 直接调用本类对象上的 `this.b()`，而 b() 上有 `@Transactional`，b() 的事务会生效吗？",
+      "options": ["会生效，注解写在方法上就会被代理", "不会生效，内部调用不经过代理对象", "只有开启 CGLIB 后才会生效", "抛异常，Spring 启动时禁止这种写法"],
+      "answer": 1,
+      "explain": "Spring AOP 通过代理对象增强目标 Bean，`this` 指向的是未被代理的原始对象，`this.b()` 不经过代理，因此事务拦截器不会执行，注解失效。"
+    }
+  ]
+}

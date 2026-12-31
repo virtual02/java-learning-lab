@@ -1,0 +1,87 @@
+{
+  "id": "equals-hashcode",
+  "title": "equals 与 hashCode 契约",
+  "tagline": "为什么重写 equals 必须同时重写 hashCode",
+  "phase": "阶段一 · 语言地基",
+  "tags": ["Java 基础", "集合"],
+  "demoKey": null,
+  "demoTitle": "本节以概念、面试追问与自测为主",
+  "project": "对应练习：EqualsContractDemo",
+  "concept": "`Object` 默认的 `equals` 就是 `==`（比较地址），`hashCode` 通常由对象地址导出。只要你认为“两个不同对象内容相同就算相等”，就必须重写 `equals`。\n\nJava 给 `equals` 规定了一条**契约**：\n\n1. **自反**：`x.equals(x)` 为 true；\n2. **对称**：`x.equals(y)` 与 `y.equals(x)` 结果相同；\n3. **传递**：`x.equals(y)` 且 `y.equals(z)` 则 `x.equals(z)`；\n4. **一致**：只要参与比较的字段没变，多次调用结果不变；\n5. **非空**：`x.equals(null)` 必须返回 false，而不是抛异常。\n\n同时还有一条与 `hashCode` 的联动约定：**`equals` 为 true 的两个对象，`hashCode` 必须相等；`hashCode` 相等的对象，`equals` 不一定为 true（哈希冲突）。**\n\nHashMap / HashSet 查找元素分两步：先用 `hashCode` 定位桶，再在桶内用 `equals` 逐个比较。只重写 `equals` 不重写 `hashCode`，两个“相等”的对象会被分到不同的桶里，于是 `set.add(a); set.add(b);` 会存进去两个，`map.get(b)` 也拿不到 `a` 对应的值。\n\n实现时，用到的字段在 `equals` 和 `hashCode` 里必须保持一致；比较引用字段用 `Objects.equals`，计算哈希用 `Objects.hash(...)`，或者交给 IDE 生成，避免手写出错。\n\n实践里还有几个细节：`Integer`、`Long` 等包装类型的 `equals` 比较数值，但 `==` 只在缓存范围内（-128~127）为 true，比较值时不要用 `==`；浮点字段建议用 `Float.compare` / `Double.compare`；子类重写 equals 时如果用 Lombok 的 `@EqualsAndHashCode`，要明确 `callSuper`；JDK 16 起的 `record` 会基于全部组件自动生成 equals / hashCode，值对象可以优先使用。",
+  "deep": [
+    {
+      "title": "契约五条：每条都对应一个真实的坑",
+      "body": "逐条看为什么需要这些约定：\n\n- **自反**：`list.contains(x)` 会先判断 `x == o` 还是 `x.equals(o)`，如果 `equals` 写成“永不相等”，集合连自己都找不到自己；\n- **对称**：最经典的错误是 `equals` 里用 `instanceof` 判断“父类/接口”。点（x, y）和带颜色的点（x, y, color）互相比较时，`point.equals(colorPoint)` 和 `colorPoint.equals(point)` 可能都返回 true，破坏对称性，放进 Set 会出现重复；\n- **传递**：带颜色的点和普通点混在一起比较时，很容易出现 A=B、B=C 但 A≠C；\n- **一致**：`equals` 依据了可变字段，对象放进 HashSet 后修改字段，哈希值变了，就再也找不到；\n- **非空**：`x.equals(null)` 进入方法后直接访问 `this.name.equals(other.name)` 中的 `other.name`，会抛出 `NullPointerException`。\n\n一个安全的 `equals` 模板：先 `==` 快速返回 true；再判断 `null` 和类型；强转后按业务字段逐一用 `Objects.equals` 比较。"
+    },
+    {
+      "title": "HashMap 里 hashCode 与 equals 如何配合",
+      "body": "HashMap 的查找链路是：`hash(key)` 做扰动 → `(n - 1) & hash` 定位桶 → 桶内按链表或红黑树逐个节点比较。每个节点匹配成功的条件是：\n\n```java\nif (e.hash == hash && (e.key == key || key.equals(e.key))) { ... }\n```\n\n注意这里先比 `hash`，再比引用或 `equals`。所以 `hashCode` 决定对象落在哪个桶，`equals` 决定桶内哪一个节点是“同一个 key”。\n\n如果只重写 `equals`、不重写 `hashCode`，默认 `hashCode` 基于地址生成：两个内容相等的对象哈希不同 → 落到不同桶 → 存两个、查不到。反过来，只重写 `hashCode` 不重写 `equals`，它们会落到同一个桶，但 `equals` 按地址比较为 false，于是同一个桶里挂成一条链表，也存两个。\n\n另外，`hashCode` 允许冲突（例如 `\"Aa\"` 和 `\"BB\"` 的 hashCode 都是 2112），冲突本身不影响正确性，只会让桶内链表变长，影响性能。"
+    },
+    {
+      "title": "getClass 还是 instanceof？以及 TreeMap 的一致性",
+      "body": "比较类型时有两种写法：\n\n- `if (getClass() != other.getClass()) return false;`：严格，只有同一个类才可能相等，天然满足对称性，但对 Hibernate 代理对象等子类不友好；\n- `if (!(other instanceof Person)) return false;`：宽松，允许子类相等，但必须在子类里保证比较逻辑不会破坏对称性，否则会出现“父类对象等于子类对象、子类对象却不等于父类对象”。\n\n另一个容易被忽略的点：`TreeSet` / `TreeMap` 不依赖 `equals` 去重，而是用 `compareTo` / `Comparator` 判断是否相等——compareTo 返回 0 就视为同一个 key。所以如果 `compareTo` 的比较字段与 `equals` 不一致，会出现“equals 为 false 的两个对象在 TreeSet 里只有一个”的现象。设计时让二者保持一致。"
+    }
+  ],
+  "points": [
+    "默认 equals 比较地址；值对象需要同时重写 equals 与 hashCode。",
+    "equals 必须满足自反、对称、传递、一致、非空五条契约。",
+    "equals 为 true 则 hashCode 必须相等；hashCode 相同只说明可能冲突。",
+    "equals 与 hashCode 使用的字段必须一致，且尽量选不可变字段。",
+    "只重写 equals 不重写 hashCode，HashSet / HashMap 会出现重复元素和查不到的问题。",
+    "TreeSet / TreeMap 按 compareTo / Comparator 判等，二者要避免与 equals 不一致。"
+  ],
+  "code": "@Override\npublic boolean equals(Object o) {\n    if (this == o) return true;\n    if (o == null || getClass() != o.getClass()) return false;\n    Person other = (Person) o;\n    return age == other.age\n            && Objects.equals(name, other.name)\n            && Objects.equals(phone, other.phone);\n}\n\n@Override\npublic int hashCode() {\n    return Objects.hash(name, age, phone);\n}\n\n// 反例：只重写 equals 不重写 hashCode\nSet<BadPerson> set = new HashSet<>();\nset.add(new BadPerson(\"张三\", 20));\nset.add(new BadPerson(\"张三\", 20));\nSystem.out.println(set.size()); // 2，违背“值相等”的预期",
+  "pitfalls": [
+    "只重写 `equals` 不重写 `hashCode`：HashMap / HashSet 会出现“存两个、查不到、删不掉”。",
+    "把可变字段放进 `equals` / `hashCode`：对象作为 key 后修改字段，哈希变化，集合里就定位不到了。",
+    "参数类型写错导致**重载**而不是重写：写成 `boolean equals(Person p)`、漏掉 `@Override`，集合调用的仍是 `Object.equals`；务必加 `@Override` 让编译器检查。",
+    "`equals` 里使用了 `instanceof` 却让子类“永远不等于父类”，或父类判断逻辑被子类继承后造成不对称。",
+    "直接访问 `other` 的字段前不判空：`name.equals(other.name)` 在 `other == null` 或字段为 null 时抛 NPE。"
+  ],
+  "interview": [
+    {
+      "q": "两个对象的 hashCode 相同，equals 一定为 true 吗？",
+      "a": "不一定。哈希冲突很常见（例如字符串 `Aa` 和 `BB` 的 hashCode 都是 2112），HashMap 会继续用 equals 比较来区分；只要 equals 为 true 的对象 hashCode 一定相同即可。"
+    },
+    {
+      "q": "为什么重写 equals 时必须重写 hashCode？",
+      "a": "HashMap 查找分两步：先用 hashCode 定位桶，再在桶内用 equals 比较。如果两个相等对象的 hashCode 不同，会落到不同桶里，永远查不到。契约要求 equal 对象必须有相同的 hash。"
+    },
+    {
+      "q": "只重写 equals、不重写 hashCode，把对象作为 HashMap 的 key 再 get，会发生什么？",
+      "a": "大概率 get 不到。两个内容相同的对象 hashCode 不同，落到了不同桶；同时用这个类做 HashSet 时也会存进两个“相等”元素。"
+    },
+    {
+      "q": "如何写一个正确的 equals 方法？",
+      "a": "① `if (this == o) return true;`；② `if (o == null) return false;`；③ 判断类型（`getClass()` 或 `instanceof`）；④ 强转后对每个业务字段用 `Objects.equals` 比较，基本类型直接 `==`，double/float 用 `Double.compare` / `Float.compare`；⑤ 保持与 `hashCode` 字段一致，并加上 `@Override`。"
+    },
+    {
+      "q": "为什么用可变对象作为 HashMap 的 key 有风险？",
+      "a": "key 的 hashCode 依赖字段值。插入后修改字段值，hashCode 变化，再次查找时会被定位到错误的桶，即使 equals 仍能匹配也找不到；如果多个 key 因此变化，还可能让元素彼此覆盖。应使用不可变对象或不参与哈希的不可变字段作为 key。"
+    },
+    {
+      "q": "equals 与 compareTo 有什么一致性的要求？",
+      "a": "强烈建议 `compareTo == 0` 与 `equals == true` 保持一致。TreeSet / TreeMap 用比较结果判重，若不一致会出现“equals 不相等但集合去重了”的奇怪行为（如 new BigDecimal(\"1.0\") 与 new BigDecimal(\"1.00\")）。"
+    }
+  ],
+  "quiz": [
+    {
+      "q": "只重写 equals、不重写 hashCode，把对象作为 HashMap 的 key 再 get，会发生什么？",
+      "options": ["一定能取到", "通常取不到（被定位到不同的桶）", "编译报错", "抛 NullPointerException"],
+      "answer": 1,
+      "explain": "两个“相等”的对象 hashCode 不同，落到不同桶，get 时自然找不到；这也是必须同时重写 hashCode 的原因。"
+    },
+    {
+      "q": "以下哪项违背了 equals 契约？",
+      "options": ["先判断 == 再逐个比较字段", "使用 Objects.equals 比较引用字段", "把任意不同类型的对象都判为相等", "用 getClass() 判断类型后再比较字段"],
+      "answer": 2,
+      "explain": "这会破坏对称性：如果 A.equals(B) 对任意类型都返回 true，那么对 null 或无关类型的比较也会出错，且 compare 结果无法保持一致。"
+    },
+    {
+      "q": "两个对象 equals 为 true 但 hashCode 不同，把它们先后 add 进 HashSet，结果是什么？",
+      "options": ["只保留一个元素，且不会覆盖", "两个都会存进去（size 为 2）", "抛异常", "第二个覆盖第一个，size 为 1"],
+      "answer": 1,
+      "explain": "HashSet 先按 hashCode 找桶。两个对象 hashCode 不同，被分到不同的桶，根本不会触发 equals 比较，所以两个都被加入，size 为 2。"
+    }
+  ]
+}

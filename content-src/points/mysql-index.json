@@ -1,0 +1,98 @@
+{
+  "id": "mysql-index",
+  "title": "联合索引：最左前缀、回表与覆盖索引",
+  "tagline": "一条 SQL 到底扫了多少行",
+  "phase": "阶段三 · 工程与框架",
+  "tags": ["MySQL", "索引优化"],
+  "demoKey": "index",
+  "demoTitle": "实时演示：在 240 行的教学表上执行查询",
+  "project": "对应演示：IndexDemoController",
+  "concept": "InnoDB 索引底层是 **B+ 树**：非叶子节点只存键和指向子节点的指针，叶子节点存数据并用双向链表相连。**主键索引就是聚簇索引**，叶子节点存整行记录；**二级索引**（普通/联合索引）的叶子节点存索引列 + 主键值，查非索引列时要拿主键回聚簇索引再查一次，这就是**回表**。如果查询需要的列都在二级索引里（包括主键），直接从索引返回，叫**覆盖索引**，EXPLAIN 的 Extra 显示 `Using index`。\n\n联合索引 `idx_name_age_city(name, age, city)` 先按 name 排序，name 相同再按 age，再相同按 city，类似电话簿先按姓、再按名排序。**最左前缀原则**：等值查询要从最左列开始、按顺序连续使用才能用索引定位；`WHERE age = 25` 跳过了 name，用不上这个索引；`name = '张伟' AND age > 20` 中 name、age 可用于定位与范围扫描，排在范围列之后的 city 不能继续用于索引定位（只能过滤）。\n\nInnoDB 默认页大小 16KB。非叶子节点一页可放上千个键，叶子节点存记录，因此一棵 3 层的 B+ 树就能支撑千万级数据，查任意一行大约只需 3 次磁盘 IO。\n\n`EXPLAIN` 重点看这些列：`type`（依次变差的 const、eq_ref、ref、range、index、ALL）、`key`（实际使用的索引）、`key_len`（用了联合索引的哪些列）、`rows`（预估扫描行数）、`Extra`（`Using index` 覆盖索引、`Using index condition` 索引下推、`Using where`、`Using filesort` 外部排序、`Using temporary` 临时表）。\n\n索引能加速 WHERE、JOIN、ORDER BY / GROUP BY，但每个索引都会增加写入成本、占用存储和缓冲池。主键尽量用自增或趋势递增的 ID，随机 UUID 会导致页分裂与写放大。演示在 240 行确定性数据上，按勾选的 WHERE 条件和查询列，模拟是否命中索引、扫描多少行、是否回表。",
+  "deep": [
+    {
+      "title": "B+ 树为什么适合数据库索引：3 层能存多少",
+      "body": "对比其他结构：\n\n- **哈希表**：等值查询 O(1)，但不支持范围查询、排序和最左前缀匹配；\n- **二叉搜索树 / 红黑树**：每个节点只存一个键，树高为 log2(n)，1000 万数据约 23 层，意味着 23 次随机磁盘 IO；\n- **B 树**：多路平衡树，但非叶子节点也存数据，单页能放的键更少、树更高，且范围查询需要中序回溯；\n- **B+ 树**：非叶子节点只存键和指针，扇出极大；所有数据在叶子，叶子间有双向链表，范围查询和排序只需顺着链表扫。\n\n粗算一下：16KB 的页，若键 8 字节、指针 6 字节，一个非叶子页约存 `16384 / 14 ≈ 1170` 个键；叶子页放 1KB 的行约 16 行。`1170 × 1170 × 16 ≈ 2190 万`行，只需 3 层。若换成每页放更小的行，3 层能存的更多；4 层则可到百亿级。这就是为什么“千万级表只要 3 次 IO”是常见估算。"
+    },
+    {
+      "title": "回表、覆盖索引与索引下推（ICP）",
+      "body": "**回表**：执行 `SELECT phone FROM users WHERE name = '张伟'` 且只有 `idx(name, age, city)` 时，先在二级索引定位到 name='张伟' 的记录，拿到主键 id，再逐条回聚簇索引读取整行取 phone。回表次数约等于命中行数，命中很多时优化器可能直接放弃索引走全表扫描。\n\n**覆盖索引**：把查询列控制在索引内即可避免回表：\n\n```sql\n-- 覆盖索引：id、name、age 都在 idx_name_age_city 叶子节点里\nSELECT id, name, age FROM users WHERE name = '张伟';\n-- Extra: Using index\n```\n\n这也是为什么 `SELECT *` 往往拖慢查询：它几乎必然导致回表。\n\n**索引下推（Index Condition Pushdown，MySQL 5.6+）**：对于 `WHERE name LIKE '张%' AND age = 25`，age 不能用于定位，但存储引擎可以在遍历索引记录时就先判断 age，把不满足的记录过滤掉再回表，减少回表次数，Extra 显示 `Using index condition`。\n\n注意：本项目演示为了直观，把「前缀」定义为 WHERE 中从 name 开始连续出现的列；真实优化器中，范围条件（`>`、`<`、`BETWEEN`、前缀 `LIKE`）之后的索引列不能继续用于索引定位，只能做过滤或 ICP。"
+    },
+    {
+      "title": "索引失效与优化器的取舍",
+      "body": "常见索引失效场景：\n\n- **违反最左前缀**：联合索引 `(a, b, c)`，查询只带 b 或 c；\n- **索引列上做函数或运算**：`WHERE DATE(create_time) = '2024-01-01'`、`WHERE age + 1 = 26`，应改写为对常量运算 `create_time >= '2024-01-01' AND create_time < '2024-01-02'`、`age = 25`；\n- **隐式类型转换**：`phone` 是 varchar，却写 `WHERE phone = 13800000000`，会对列做转换；\n- **LIKE 以通配符开头**：`LIKE '%伟'` 无法确定前缀；\n- **OR 连接的条件中有一列没有索引**（或 index merge 不适用）；\n- **区分度太低**：性别列只有两个值，优化器判断走索引后回表成本高于全表扫描；\n- **查询结果占全表比例过大**（如超过 20%~30%），优化器会选择全表扫描。\n\n所以“有索引”不等于“会走索引”。决策者是**基于成本的优化器**：它会估算走索引的随机 IO + 回表成本与全表扫描的顺序 IO 成本，谁低选谁。我们要做的是让索引真正便宜：高区分度、覆盖索引、少回表、统计信息准确（必要时 `ANALYZE TABLE`）。\n\n关于联合索引的列顺序：等值条件列放前面、范围条件列放后面、需要排序的列紧跟在等值列之后（如 `WHERE a = ? ORDER BY b` 建 `(a, b)` 可避免 filesort）。"
+    },
+    {
+      "title": "聚簇索引、主键选择与页分裂",
+      "body": "InnoDB 的表数据本身就按主键组织在聚簇索引的叶子节点中，所以一张表只能有一个聚簇索引；没有主键时 InnoDB 会选择第一个非空唯一索引，否则生成隐式的 6 字节 rowid。二级索引的叶子节点存的是主键值，所以**主键越长，所有二级索引都跟着变大**。\n\n主键为什么推荐自增：B+ 树按主键有序存放，自增 ID 每次都在最右侧追加，页几乎总是顺序写满，页利用率高。随机主键（如 UUID）插入位置随机，页写满后需要拆分（页分裂），留下碎片、增加 IO 和空间浪费，还会让所有二级索引跟着改动，称为写放大。\n\nMyISAM 则是非聚簇索引，主键索引和二级索引结构相同，叶子节点存的是数据行的物理地址，数据行另外按插入顺序存放。另一点：InnoDB 的行锁、间隙锁、Next-Key Lock 都加在索引记录上，WHERE 条件没走索引时可能扩大锁范围甚至锁表，这是索引影响并发写的另一面。"
+    }
+  ],
+  "points": [
+    "联合索引按最左列优先排序；等值条件从最左列开始、不跳列才能用索引定位。",
+    "范围条件之后的索引列不能继续用于索引定位，只能在取出索引记录后过滤（可用 ICP）。",
+    "二级索引要查非索引列时需要回表，回表次数约等于命中行数。",
+    "查询列全部在索引中（含主键）→ 覆盖索引，Extra 显示 Using index。",
+    "主键索引即聚簇索引，叶子存整行；二级索引叶子存「索引列 + 主键」。",
+    "优化器按成本选索引：区分度低、结果占比大、需要大量回表时可能放弃索引走全表扫描。",
+    "主键用自增或趋势递增，避免随机 UUID 造成的页分裂与写放大。"
+  ],
+  "code": "-- 联合索引 idx_name_age_city(name, age, city)\nALTER TABLE users ADD INDEX idx_name_age_city (name, age, city);\n\n-- 覆盖索引：id、name、age 都在索引中，无需回表\nEXPLAIN SELECT id, name, age FROM users\n WHERE name = '张伟' AND age > 20;\n-- type=range, key=idx_name_age_city, Extra=Using index\n\n-- 需要回表：phone 不在索引里\nEXPLAIN SELECT id, name, phone FROM users\n WHERE name = '张伟' AND age = 25;\n-- key=idx_name_age_city, rows 很小，Extra=Using where（需回表取 phone）\n\n-- 违反最左前缀：无法使用该联合索引\nEXPLAIN SELECT * FROM users WHERE age = 25 AND city = '深圳';\n\n-- 索引下推：name 前缀 + age 过滤尽量在存储引擎完成\nEXPLAIN SELECT * FROM users\n WHERE name LIKE '张%' AND age = 25;\n-- Extra=Using index condition",
+  "pitfalls": [
+    "认为“建了索引就会走”：优化器比较成本，区分度太低、回表太多、结果占比过大时可能直接全表扫描。",
+    "给多个单列索引（a）、（b）就以为等于联合索引（a, b）：前者的 index merge 能力有限，后者一个索引即可同时过滤多列，且列顺序必须从最左开始用。",
+    "在索引列上做函数、算术或隐式类型转换（如 `DATE(create_time)=?`、varchar 列传数字）：会导致无法用索引定位，应把运算移到常量侧。",
+    "`SELECT *`：几乎必然导致回表，也无法利用覆盖索引；只查业务需要的列。",
+    "索引越多越好：每个索引都增加写入开销、占用磁盘和缓冲池，还会增加优化器选择成本；一般控制在一张表 5~6 个以内。",
+    "用随机 UUID 作主键：导致页分裂与写放大，且主键过长会让所有二级索引膨胀；用自增或雪花等趋势递增 ID。",
+    "忽略 ORDER BY / GROUP BY 的索引利用：`WHERE a=? ORDER BY b` 建 `(a,b)` 可避免 filesort；分页 `LIMIT 100000, 10` 应先按条件定位再关联。"
+  ],
+  "interview": [
+    {
+      "q": "为什么 MySQL 索引使用 B+ 树而不是 B 树或哈希表？",
+      "a": "B+ 树只有叶子节点存数据、叶子之间用链表相连，非叶子节点能容纳更多索引项，树更矮（一般 3 层存千万级数据），磁盘 IO 更少；叶子链表适合范围查询和排序。哈希索引不支持范围查询和排序；B 树非叶子节点也存数据，范围查询需要回溯。"
+    },
+    {
+      "q": "什么情况下索引会失效？",
+      "a": "① 不满足最左前缀（跳过最左列）；② 对索引列使用函数、算术表达式；③ 发生隐式类型转换；④ LIKE 以通配符开头（`%abc`）；⑤ OR 条件有一列没有索引（或 index merge 不适用）；⑥ 数据量很小或区分度太低、或结果占比过大时优化器选择全表扫描；⑦ 使用 `!=` / `NOT IN` 时可能失效。"
+    },
+    {
+      "q": "什么是回表、覆盖索引和索引下推？怎么避免回表？",
+      "a": "回表：二级索引叶子只有索引列和主键，查非索引列时要按主键回聚簇索引再查整行。覆盖索引：查询的所有列都在二级索引里，直接从索引返回，Extra 为 Using index，无需回表。索引下推（ICP）：WHERE 中不能用于索引定位的索引列条件，下推到存储引擎在索引记录上先过滤，减少回表，Extra 为 Using index condition。避免回表的方法：只查必要列、把常用查询列加入联合索引形成覆盖索引、避免 SELECT *。"
+    },
+    {
+      "q": "InnoDB 的聚簇索引和 MyISAM 的索引有什么区别？",
+      "a": "InnoDB 使用聚簇索引：主键索引的叶子节点直接存整行数据，表就是按主键组织的；二级索引叶子存索引列 + 主键，查询非索引列需要回表。MyISAM 是非聚簇索引：主键索引和二级索引都是叶子存数据行物理地址的 B+ 树，数据单独存放，查任何列都要按地址再访问数据文件（都相当于一次“回表”），不支持事务和行锁。"
+    },
+    {
+      "q": "主键为什么推荐用自增而不是 UUID？",
+      "a": "InnoDB 按主键顺序把记录存在 B+ 树叶子中。自增主键每次在最右侧追加，页顺序写满、利用率高；随机 UUID 插入位置随机，容易触发页分裂和碎片，写放大严重，且 UUID 36 字符比 bigint 8 字节大，会让所有二级索引一起变大、降低缓存命中率。分布式场景可用雪花 ID 这类趋势递增的 64 位 ID。"
+    },
+    {
+      "q": "EXPLAIN 重点关注哪些字段？慢 SQL 排查步骤是什么？",
+      "a": "重点：type（访问类型，最好到 range/ref，避免 ALL）、key（实际用的索引）、key_len（联合索引用了几列）、rows（预估扫描行数）、filtered、Extra（Using index 好，Using filesort / Using temporary 需关注）。排查：开启 slow_query_log 慢查询日志与 long_query_time → 用 mysqldumpslow / pt-query-digest 找最耗时 SQL → EXPLAIN 分析执行计划 → 检查统计信息（ANALYZE TABLE）→ 建/改联合索引或改写 SQL（避免函数、分页优化）→ 回归压测验证。"
+    },
+    {
+      "q": "为什么某条 SQL 明明有索引，优化器却选择全表扫描？",
+      "a": "优化器基于成本估算：如果 WHERE 过滤后命中的行占比很大（如 30% 以上），走二级索引需要大量回表（随机 IO），成本可能高于顺序全表扫描；另外索引区分度低、统计信息过期失真、隐式类型转换导致无法使用索引时也会如此。可用 `FORCE INDEX` 验证，但更应修正索引设计或 SQL。"
+    }
+  ],
+  "quiz": [
+    {
+      "q": "索引 idx(name, age, city) 下，`WHERE age = 25 AND city = '深圳'` 能有效使用该索引吗？",
+      "options": ["能，用到全部三列", "不能，缺少最左列 name，无法用该索引定位", "能，用到 age 和 city", "只能用 city"],
+      "answer": 1,
+      "explain": "联合索引必须先匹配最左列 name，跳过后整体无法用于索引定位（MySQL 8.0 的 skip scan 在特定场景下可用，但不是默认行为）。"
+    },
+    {
+      "q": "下列哪个查询可以使用覆盖索引（无需回表）？",
+      "options": ["SELECT * FROM users WHERE name = '张伟'", "SELECT phone FROM users WHERE name = '张伟'", "SELECT id, name, age FROM users WHERE name = '张伟'", "SELECT name, phone FROM users WHERE name = '张伟'"],
+      "answer": 2,
+      "explain": "id、name、age 都在二级索引 idx(name, age, city) 的叶子节点中（id 是隐含主键），不需要回表；phone 不在索引里，需要回表。"
+    },
+    {
+      "q": "查询 `WHERE name = '张伟' AND age > 20 AND city = '深圳'`，使用联合索引 idx(name, age, city) 时，city 条件的作用是？",
+      "options": ["参与 B+ 树范围定位，减少扫描行数", "无法用于索引定位，只能在取出索引记录后过滤（可借助索引下推）", "完全无效，只能回表后再过滤", "必须再给 city 建单列索引才生效"],
+      "answer": 1,
+      "explain": "name 等值、age 范围用于索引定位；范围列之后的 city 不能再参与索引定位，但 InnoDB 可在索引记录上先过滤（索引下推，Using index condition），减少回表次数。"
+    }
+  ]
+}

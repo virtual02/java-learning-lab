@@ -1,0 +1,93 @@
+{
+  "id": "threadpool",
+  "title": "线程池：七个参数与任务调度",
+  "tagline": "核心线程、队列、临时线程、拒绝策略的触发顺序",
+  "phase": "阶段二 · 核心内功",
+  "tags": ["并发编程", "JUC"],
+  "demoKey": "pool",
+  "demoTitle": "实时演示：手写 MiniThreadPool 实时调度任务",
+  "project": "对应子项目：wheel/MiniThreadPool",
+  "concept": "`ThreadPoolExecutor(corePoolSize, maximumPoolSize, keepAliveTime, unit, workQueue, threadFactory, handler)` 七个参数：核心线程数、最大线程数、非核心线程空闲存活时间与单位、工作队列、线程工厂、拒绝策略。\n\n提交任务（`execute` / `submit`）时的判断顺序是面试高频：\n\n1. 当前线程数 < 核心线程数 → 直接新建核心线程执行任务；\n2. 核心线程都忙 → 尝试把任务放进**工作队列**；\n3. 队列也满了 → 线程数 < 最大线程数就新建**非核心线程**，空闲超过 keepAliveTime 后回收；\n4. 队列满且线程数已达最大 → 执行**拒绝策略**。\n\n四种内置拒绝策略：`AbortPolicy`（抛 RejectedExecutionException，默认）、`CallerRunsPolicy`（调用方线程自己执行，形成反压）、`DiscardPolicy`（静默丢弃新任务）、`DiscardOldestPolicy`（丢弃队列最老的任务再重试）。\n\n**为什么不是先扩线程而是先入队？** 线程创建和上下文切换代价高，设计假设是先用队列缓冲削峰，只有队列也满时才扩临时线程；这也提醒我们不要用无界队列，否则最大线程数永远用不上，任务无限堆积可能 OOM。\n\n线程池内部用一个 `AtomicInteger ctl` 同时保存状态和线程数：高 3 位表示生命周期状态（RUNNING、SHUTDOWN、STOP、TIDYING、TERMINATED），低 29 位记录 worker 数量。`shutdown()` 是温和关闭（不接新任务、执行完队列），`shutdownNow()` 是粗暴关闭（中断正在执行的线程、返回未执行队列）。`submit` 提交的任务若抛异常会封装在 `Future` 里，不调用 `get()` 就看不到异常；`execute` 的异常会让 worker 线程退出并被替换。\n\n参数经验值：CPU 密集型约 core = 核数 + 1；IO 密集型可更大，公式约 核数 × (1 + 等待时间 / 计算时间)，最终以压测和监控（队列长度、活跃线程数、任务完成数）为准。",
+  "deep": [
+    {
+      "title": "源码视角：execute 的三段判断",
+      "body": "`ThreadPoolExecutor.execute(command)` 的主干非常短：\n\n1. 如果 `workerCount < corePoolSize`，调用 `addWorker(command, true)` 新建核心线程执行；\n2. 否则尝试 `workQueue.offer(command)` 入队；入队成功后**再做一次检查**：线程池已不是 RUNNING 就移除任务并拒绝；当前没有 worker（例如核心线程数为 0）就补建一个非核心线程；\n3. 入队失败（队列满）→ `addWorker(command, false)` 新建非核心线程；如果失败（已达最大线程数或线程池关闭）→ 执行拒绝策略。\n\nworker 线程由 `Worker` 包装（继承 AQS），启动后循环调用 `getTask()` 取任务：允许核心线程超时或线程数大于 core 时用 `poll(keepAlive)` 带超时等待，否则用 `take()` 阻塞。`runWorker` 在任务执行前后分别回调 `beforeExecute` / `afterExecute`，任务抛出的异常最终会让该 worker 退出并从 workers 集合移除，然后按需补充新 worker。"
+    },
+    {
+      "title": "工作队列怎么选，Executors 工厂的坑在哪",
+      "body": "常见队列：\n\n- `ArrayBlockingQueue`：有界数组队列，最推荐，能明确容量形成背压；\n- `LinkedBlockingQueue`：默认容量 `Integer.MAX_VALUE`（近似无界），`Executors.newFixedThreadPool` 就用它，任务会无限堆积；\n- `SynchronousQueue`：容量为 0，不缓存任务，必须有空闲线程接任务，否则立刻扩线程或拒绝，`newCachedThreadPool` 用它且最大线程数是 `Integer.MAX_VALUE`，高并发下可能创建海量线程；\n- `PriorityBlockingQueue`：按优先级出队，无界；\n- `DelayedWorkQueue`：延迟队列，用于 `ScheduledThreadPoolExecutor`。\n\n阿里巴巴 Java 开发手册禁止用 `Executors` 创建线程池，原因就是固定/单线程池用无界队列可能 OOM、缓存线程池可能无限创建线程。正确做法是手动 `new ThreadPoolExecutor(...)`，指定有界队列、有意义的线程名（方便排查日志）和明确的拒绝策略。"
+    },
+    {
+      "title": "参数怎么估、怎么监控、怎么优雅关闭",
+      "body": "**CPU 密集型**：线程数 ≈ 核数 + 1（多一个线程在偶尔缺页时顶上）；**IO 密集型**：线程数 ≈ 核数 × (1 + 等待时间 / 计算时间)，因为线程大部分时间在等 IO。也可以从利特尔法则估算并发线程数 = QPS × 平均耗时（秒），再结合队列容量一起定。实际数值一定以压测为准。\n\n**监控**：`getActiveCount()` 活跃线程数、`getQueue().size()` 队列堆积、`getCompletedTaskCount()` 完成数、`getLargestPoolSize()` 历史最大池大小；接入 Micrometer 后可在 Prometheus / Grafana 看板观察线程池饱和度。\n\n**隔离与关闭**：核心业务与边缘业务用不同线程池，避免互相拖垮；不要在同一个池里提交等待该池其他任务的父子任务（容易线程饥饿死锁）；关闭时先 `shutdown()`，再 `awaitTermination(timeout)`，超时未结束再 `shutdownNow()`。另外线程池线程会被复用，ThreadLocal 用完必须 `remove()`，否则既可能内存泄漏，也可能把上一个请求的值串给下一个请求。"
+    }
+  ],
+  "points": [
+    "执行顺序：核心线程 → 工作队列 → 非核心线程 → 拒绝策略（不是先扩线程）。",
+    "无界队列会让 maximumPoolSize 形同虚设，任务堆积可能撑爆内存。",
+    "空闲回收只针对非核心线程，核心线程默认常驻；allowCoreThreadTimeOut(true) 可改变。",
+    "submit 的异常封装在 Future 中，需要 get() 才抛出；execute 会抛给 UncaughtExceptionHandler。",
+    "经验值：CPU 密集 core ≈ 核数 + 1；IO 密集用 核数 × (1 + 等待/计算) 估，再压测校准。",
+    "线程池要监控（队列、活跃线程数）并优雅关闭；池内 ThreadLocal 必须清理。"
+  ],
+  "code": "ThreadPoolExecutor pool = new ThreadPoolExecutor(\n        4,                                  // corePoolSize\n        8,                                  // maximumPoolSize\n        60L, TimeUnit.SECONDS,              // 非核心线程空闲存活时间\n        new ArrayBlockingQueue<>(100),      // 有界队列，形成背压\n        new ThreadFactory() {               // 有意义的线程名，便于日志排查\n            private final AtomicInteger seq = new AtomicInteger(1);\n            @Override\n            public Thread newThread(Runnable r) {\n                return new Thread(r, \"order-pool-\" + seq.getAndIncrement());\n            }\n        },\n        new ThreadPoolExecutor.CallerRunsPolicy() // 队列满时调用方自己执行，给上游降速\n);\n\n// 优雅关闭\ntry {\n    pool.shutdown();\n    if (!pool.awaitTermination(10, TimeUnit.SECONDS)) {\n        pool.shutdownNow();\n    }\n} catch (InterruptedException e) {\n    pool.shutdownNow();\n    Thread.currentThread().interrupt();\n}",
+  "pitfalls": [
+    "使用 `Executors.newFixedThreadPool` / `newSingleThreadExecutor`：无界 LinkedBlockingQueue 会无限堆积任务直到 OOM；`newCachedThreadPool` 最大线程数接近无限，高并发下线程暴涨。",
+    "提交任务后没有处理 `Future`：`submit` 里的异常被封装进 Future，不调用 `get()` 既看不到异常，也可能永远不知道任务失败；需要结果时务必 `get()` 或加回调，或者直接用 `execute`。",
+    "以为会先扩到最大线程数再排队：实际是先入队，队列满才扩线程；想让池子尽快扩容或缓冲突发，应使用 SynchronousQueue 或小容量队列。",
+    "任务里抛异常以为线程会坏掉：execute 的未捕获异常会终止当前 worker，线程池随后新建线程补充；submit 的异常被 Future 吞掉，线程继续复用。",
+    "在池中提交并等待子任务（如 `future.get()` 的递归拆分）：父子任务共用同一个池时可能所有线程都在等，形成线程饥饿死锁。",
+    "不复位 ThreadLocal：线程复用导致数据串到下一个任务，且强引用 value 无法回收造成内存泄漏。",
+    "`shutdown()` 后不 `awaitTermination` 就直接退出程序或继续用池：可能丢任务或抛出 RejectedExecutionException。"
+  ],
+  "interview": [
+    {
+      "q": "线程池的七个参数是什么？提交任务时怎么走？",
+      "a": "corePoolSize、maximumPoolSize、keepAliveTime、unit、workQueue、threadFactory、handler。流程：运行中的核心线程未满先建核心线程；核心线程满了入队；队列满则扩到最大线程数；线程数达上限且队列满则执行拒绝策略。"
+    },
+    {
+      "q": "为什么线程池不是先创建线程、而是先放队列？",
+      "a": "线程创建与上下文切换开销大。设计假设是：队列能缓冲就先缓冲，避免轻易扩线程；只有在队列也满、压力确实很大时才扩到最大线程数。这也提醒我们不要用无界队列，否则永远不会扩线程，任务会堆积到内存溢出。"
+    },
+    {
+      "q": "线程池有哪几种状态？为什么用 ctl 一个原子变量表示？",
+      "a": "RUNNING、SHUTDOWN（不收新任务、处理完队列）、STOP（不收新任务、中断执行中的任务、放弃队列）、TIDYING、TERMINATED。`ctl` 是 AtomicInteger，高 3 位存状态、低 29 位存 worker 数量：一个 32 位整数就能用一次 CAS 同时完成状态和数量变更，避免两把锁或两个变量不同步。"
+    },
+    {
+      "q": "为什么不推荐用 Executors 创建线程池？",
+      "a": "newFixedThreadPool 和 newSingleThreadExecutor 用无界 LinkedBlockingQueue，任务无限堆积可能 OOM；newCachedThreadPool 和 newScheduledThreadPool 最大线程数可达 Integer.MAX_VALUE，可能创建大量线程；同时 Executors 默认线程名不区分业务，排查问题困难。应手动 new ThreadPoolExecutor，用有界队列、自定义线程工厂和拒绝策略。"
+    },
+    {
+      "q": "线程池里的任务抛出异常会发生什么？",
+      "a": "用 execute 提交：异常由 runWorker 捕获，处理线程的 UncaughtExceptionHandler 后继续抛出，当前 worker 线程退出并被移除，线程池会创建新 worker 补充。用 submit 提交：异常被封装进 FutureTask，线程本身不受影响，只有调用 Future.get() 时才会以 ExecutionException 抛出；如果从不 get，异常就静默丢失。"
+    },
+    {
+      "q": "线程池的参数怎么设置？核心线程会被回收吗？",
+      "a": "CPU 密集型设为核数 + 1；IO 密集型按 核数 × (1 + 等待时间/计算时间) 估算；也可以按 并发 = QPS × RT 估计线程数，并用队列容量兜底，最终压测校准。核心线程默认常驻，调用 allowCoreThreadTimeOut(true) 后空闲也会按 keepAliveTime 回收。"
+    },
+    {
+      "q": "如何优雅关闭线程池？",
+      "a": "先 `shutdown()`（不再接收新任务、继续执行完已有任务），然后 `awaitTermination(timeout)` 等待；超时仍未结束再 `shutdownNow()`（中断执行中的任务并返回未执行队列），并把当前线程的 interrupt 状态补回去。生产环境还可以在关闭前停止上游流量，避免关闭过程中提交被拒绝。"
+    }
+  ],
+  "quiz": [
+    {
+      "q": "core=2, max=4, 队列容量=2，一次性提交 7 个长耗时任务，最终会有几个任务被拒绝？",
+      "options": ["0 个", "1 个", "2 个", "3 个"],
+      "answer": 1,
+      "explain": "执行顺序：2 个进核心线程 → 2 个入队 → 队列满后 2 个创建非核心线程（共 4 个线程）→ 第 7 个既没有空闲线程、队列也满，触发拒绝策略，被拒绝 1 个。"
+    },
+    {
+      "q": "使用 `Executors.newFixedThreadPool` 的主要风险是？",
+      "options": ["核心线程为 0", "使用无界队列，任务堆积可能导致 OOM", "默认使用 CallerRunsPolicy", "不支持 keepAlive"],
+      "answer": 1,
+      "explain": "newFixedThreadPool 的队列是 LinkedBlockingQueue（默认无界），maximumPoolSize 等于 corePoolSize，任务会无限堆积，容易 OOM。应手动 new ThreadPoolExecutor 指定有界队列。"
+    },
+    {
+      "q": "关于线程池中的任务抛出未捕获异常，下列说法正确的是？",
+      "options": ["execute 和 submit 都会直接终止整个线程池", "submit 的异常封装在 Future 中，不调用 get() 不会抛出；execute 的异常会让当前 worker 退出并被替换", "线程池会忽略所有异常", "任务抛异常后线程池进入 TERMINATED 状态"],
+      "answer": 1,
+      "explain": "submit 底层用 FutureTask 包住任务，异常存在 Future 里，只有 get() 才会抛 ExecutionException；execute 的异常交给 UncaughtExceptionHandler 后重新抛出，当前 worker 线程结束，线程池按需创建新 worker 补位。"
+    }
+  ]
+}

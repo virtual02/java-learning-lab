@@ -1,0 +1,98 @@
+{
+  "id": "jvm-memory",
+  "title": "JVM 运行时内存与 GC",
+  "tagline": "用真实的 MXBean 观察堆、非堆和线程",
+  "phase": "阶段二 · 核心内功",
+  "tags": ["JVM", "垃圾回收"],
+  "demoKey": "jvm",
+  "demoTitle": "实时演示：观察当前 JVM 的内存池与 GC",
+  "project": "对应演示：JvmDemoController（MXBean 实时读取）",
+  "concept": "JVM 运行时数据区分为**线程私有**与**线程共享**两类。\n\n**线程私有**：\n\n- **程序计数器**：记录当前线程正在执行的字节码指令地址，执行 native 方法时为空；是唯一不会抛出 OOM 的区域；\n- **虚拟机栈**：每个方法调用对应一个栈帧，保存局部变量表、操作数栈、动态链接和方法返回地址；栈深度超限抛 `StackOverflowError`，栈无法扩展或线程过多时抛 `OutOfMemoryError`；大小由 `-Xss` 控制；\n- **本地方法栈**：为 native 方法服务。\n\n**线程共享**：\n\n- **堆**：对象实例和数组的分配区域，也是 GC 的主战场，`-Xms` / `-Xmx` 控制初始与最大大小；分新生代（Eden + 两个 Survivor，默认 8:1:1）和老年代；\n- **方法区**：JDK 8 起由**元空间（Metaspace）**实现，位于本地内存，保存类元信息、运行时常量池，`-XX:MaxMetaspaceSize` 控制上限。JDK 7 起字符串常量池、JDK 8 起静态变量都已移入堆中；\n- **直接内存**：NIO 的 `DirectByteBuffer` 通过 `Unsafe` 申请，受 `-XX:MaxDirectMemorySize` 限制，不占用堆但占用物理内存。\n\n对象的诞生：类加载检查 → 分配内存（指针碰撞或空闲列表，配合 TLAB 与 CAS）→ 内存空间初始化为零值 → 设置对象头 → 执行构造方法 `<init>`。对象优先在 Eden 分配；Eden 满触发 **Minor GC**，存活对象进入 Survivor 且年龄加一，达到阈值（默认 15）或大对象直接进入老年代；老年代不足则触发 **Full GC**，停顿明显更长。\n\n常见收集器：Serial（单线程）、Parallel（JDK 8 默认，吞吐优先）、CMS（并发标记清除，低延迟但碎片多）、G1（分区回收，可预测停顿，JDK 9+ 默认）、ZGC（超低停顿）。演示区数字全部来自当前 JVM 的 MXBean，点「分配 16MB」「System.gc()」可观察堆和各内存池的实时变化。",
+  "deep": [
+    {
+      "title": "一个对象在内存里长什么样",
+      "body": "HotSpot 中对象由三部分组成（64 位 JVM，默认开启指针压缩）：\n\n- **对象头**：Mark Word（8 字节，存哈希、GC 年龄、锁标志等）+ 类型指针 Klass Pointer（4 字节，指向类元数据；数组对象还多 4 字节长度）；\n- **实例数据**：各字段，按类型对齐排列；\n- **对齐填充**：整体按 8 字节对齐。\n\n所以 `new Object()` 占 16 字节（8 + 4 + 4 填充）。这也解释了为什么“成员变量顺序”有时能省内存：把 `long` / `double` 放前面、`byte` / `boolean` 放后面，减少对齐空隙。\n\nMark Word 在无锁、偏向锁、轻量级锁、重量级锁、GC 标记等状态下会复用同一块空间存不同内容（例如锁标志位、线程 ID、指向锁记录的指针），这正是前面 synchronized 锁升级的底层基础。"
+    },
+    {
+      "title": "五种常见 OOM / 栈溢出场景",
+      "body": "不同区域溢出，报错信息完全不同，排查方向也不同：\n\n| 错误 | 发生区域 | 常见原因 |\n|---|---|---|\n| `Java heap space` | 堆 | 对象过多或内存泄漏：大集合、缓存无淘汰、一次查太多数据 |\n| `GC overhead limit exceeded` | 堆 | GC 占用大量时间却回收不了多少内存（98% 时间、不足 2% 回收） |\n| `Metaspace` | 元空间 | 动态生成大量类：CGLIB 代理、反射、脚本引擎、频繁热部署 |\n| `Direct buffer memory` | 直接内存 | NIO / Netty 申请的堆外内存未释放，或 `-XX:MaxDirectMemorySize` 太小 |\n| `unable to create native thread` | 操作系统线程 | 线程数过多超出系统限制，或 `-Xss` 过大、容器内存受限 |\n| `StackOverflowError` | 虚拟机栈 | 无限递归、栈帧过大（注意它是 Error，但不是 OOM） |\n\n线上排查三步：**留现场**（`-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=...` 自动 dump，配合 `-XX:+PrintGCDetails` / `-Xlog:gc*` 看 GC 日志）→ **看趋势**（`jstat -gcutil`、`jmap -histo:live`、Arthas `dashboard` / `heapdump`）→ **瓦解释义**（MAT 的 Leak Suspects 报告、Dominator Tree 找支配对象、沿着 GC Roots 引用链定位代码）。"
+    },
+    {
+      "title": "GC 怎么判断对象该回收：可达性分析与引用类型",
+      "body": "引用计数法无法解决对象循环引用（A 引用 B，B 引用 A，但外部已无人使用），所以 HotSpot 使用**可达性分析**：从一组 **GC Roots** 出发向下搜索，搜不到的对象即为可回收。GC Roots 包括：虚拟机栈局部变量引用的对象、方法区中静态属性引用的对象、常量引用的对象、本地方法栈 JNI 引用的对象、同步锁 monitor 持有的对象、JVM 内部引用（Class 对象、常驻异常等）。\n\n四种引用强度不同：\n\n- **强引用**：`new` 出来的普通引用，只要可达就绝不回收，内存不足时抛 OOM；\n- **软引用** `SoftReference`：内存不足时才回收，适合做缓存；\n- **弱引用** `WeakReference`：下一次 GC 就被回收，`ThreadLocalMap` 的 key、`WeakHashMap` 的 key 都用它——如果 ThreadLocal 对象没有强引用，key 会被回收，但 value 仍是强引用，所以 ThreadLocal 用完仍必须 `remove()`；\n- **虚引用** `PhantomReference`：无法通过它访问对象，用于回收时的通知（如 `DirectByteBuffer` 的 Cleaner）。\n\n`finalize()` 已被标记废弃：执行时机不确定、可能让对象复活，不应依赖它释放资源，请用 `try-with-resources` 或 `Cleaner`。"
+    },
+    {
+      "title": "收集器与调优：从 Parallel 到 G1",
+      "body": "基础算法：标记-清除（有内存碎片）、复制（新生代用，空间换效率）、标记-整理（老年代用，无碎片但需移动对象）、分代收集（按对象存活周期分区采用不同算法）。\n\n常见收集器：\n\n- **Serial / Serial Old**：单线程 STW，客户端模式或小堆；\n- **ParNew / Parallel Scavenge / Parallel Old**：多线程新生代/老年代，Parallel 系列关注吞吐量，是 JDK 8 默认；\n- **CMS**：并发标记清除，追求低停顿，但会产生浮动垃圾与碎片，可能出现 Concurrent Mode Failure 退化为 Serial Old；\n- **G1**：把堆划分为大小相等的 Region，按回收价值优先收集，可设置目标停顿时间 `-XX:MaxGCPauseMillis`，JDK 9 起默认；\n- **ZGC / Shenandoah**：并发整理、停顿降到毫秒级，适合大堆低延迟。\n\n调优原则：先监控再调参；`-Xms` 与 `-Xmx` 设为相同避免堆动态伸缩；新生代不要过小（否则对象过早晋升老年代引发 Full GC）；关注 Full GC 的频率与耗时，而不是只盯 GC 次数。"
+    }
+  ],
+  "points": [
+    "线程私有：程序计数器、虚拟机栈、本地方法栈；线程共享：堆、方法区（元空间）。",
+    "JDK 8 起永久代被元空间取代，元空间使用本地内存，受 MaxMetaspaceSize 限制而非 -Xmx。",
+    "JDK 7 起字符串常量池、JDK 8 起静态变量在堆中，不在元空间。",
+    "Minor GC 回收新生代，Full GC 回收整个堆与方法区，停顿更长。",
+    "StackOverflowError 发生在虚拟机栈；OOM 可能来自堆、元空间、直接内存或线程创建失败。",
+    "GC 通过可达性分析判断对象存活；强、软、弱、虚四种引用回收时机不同。",
+    "排查内存问题：先保留现场（HeapDump + GC 日志），再用 jstat / jmap / Arthas / MAT 定位引用链。"
+  ],
+  "code": "// 演示中读取 JVM 真实数据的核心 API（MXBean）\nMemoryMXBean memory = ManagementFactory.getMemoryMXBean();\nMemoryUsage heap = memory.getHeapMemoryUsage();\nSystem.out.println(\"heap used=\" + heap.getUsed() + \" max=\" + heap.getMax());\n\nfor (MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {\n    MemoryUsage u = pool.getUsage();\n    System.out.println(pool.getName() + \" used=\" + u.getUsed());\n}\n\nfor (GarbageCollectorMXBean gc : ManagementFactory.getGarbageCollectorMXBeans()) {\n    System.out.println(gc.getName() + \" count=\" + gc.getCollectionCount()\n            + \" timeMs=\" + gc.getCollectionTime());\n}\n\n// 线上常用启动参数\n// -Xms2g -Xmx2g -Xss512k\n// -XX:MaxMetaspaceSize=256m -XX:MaxDirectMemorySize=256m\n// -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/logs/heapdump.hprof\n// JDK 8: -XX:+PrintGCDetails -XX:+PrintGCDateStamps -Xloggc:/logs/gc.log",
+  "pitfalls": [
+    "把所有溢出都叫“堆溢出”：栈溢出是 `StackOverflowError`，线程数过多是 `unable to create native thread`，Netty 这类堆外内存问题报 `Direct buffer memory`，类加载过多报 `Metaspace`。",
+    "认为元空间也在堆里：元空间使用本地内存，`-Xmx` 管不到它，要限制需设置 `-XX:MaxMetaspaceSize`；同样直接内存要设 `-XX:MaxDirectMemorySize`。",
+    "以为 `System.gc()` 会立刻回收：它只是建议 JVM 执行 Full GC，不保证执行；线上常配置 `-XX:+DisableExplicitGC` 防止误调用（但需注意 NIO 堆外内存回收也依赖 GC）。",
+    "把字符串常量池或静态变量归到元空间：JDK 7 起字符串常量池在堆，JDK 8 起静态变量在堆。",
+    "以为 `obj = null` 就一定立刻释放对象：只要局部变量表还持有引用（比如还在作用域内、或者被其他对象引用），对象就仍然可达。",
+    "依赖 `finalize()` 释放资源：执行时机不确定、可能导致对象复活和 GC 变慢；应使用 try-with-resources 或 Cleaner。",
+    "`-Xms` 设得很小而 `-Xmx` 很大：堆频繁动态扩缩容带来额外停顿，生产建议二者设成相同值。"
+  ],
+  "interview": [
+    {
+      "q": "什么情况下会触发 Full GC？",
+      "a": "① 老年代空间不足；② 方法区 / 元空间不足；③ 显式调用 `System.gc()`（建议但不保证）；④ Minor GC 前存活对象放不下老年代（空间分配担保失败）；⑤ Minor GC 后 Survivor 放不下，部分对象直接晋升老年代；⑥ CMS 并发清理时老年代又被填满（Concurrent Mode Failure）。"
+    },
+    {
+      "q": "怎么排查线上 OOM 或内存泄漏？",
+      "a": "① 启动参数加 `-XX:+HeapDumpOnOutOfMemoryError` 保留堆转储，配合 GC 日志；② 用 `jstat -gcutil` 看各代使用率与 Full GC 频率，`jmap -histo:live` 看对象分布；③ 用 MAT 分析支配树 / Leak Suspects，沿 GC Roots 找到大对象引用链；④ 用 Arthas 的 `dashboard`、`heapdump`、`vmtool` 在线诊断；⑤ 常见根因：静态集合只增不减、ThreadLocal 未 remove、监听器未注销、连接/流未关闭、无界线程池队列、本地缓存无淘汰。"
+    },
+    {
+      "q": "堆和栈有什么区别？栈里面有什么？",
+      "a": "堆是线程共享的对象分配区域，由 GC 管理，空间大、访问稍慢；栈是线程私有的，生命周期与线程一致，每个方法调用压入一个栈帧，包含局部变量表、操作数栈、动态链接、方法返回地址。栈由 `-Xss` 控制，深度过大会 `StackOverflowError`，线程数过多会无法创建本地线程；堆内存不足会 `OutOfMemoryError: Java heap space`。"
+    },
+    {
+      "q": "JDK 8 为什么用元空间替换永久代？",
+      "a": "永久代大小受限且难以调优（`-XX:MaxPermSize`），动态生成类多时容易 `PermGen space` OOM；永久代由 JVM 管理、GC 效率低。元空间使用本地内存，按需自动扩展，默认只受可用物理内存限制，同时 HotSpot 与 JRockit 合并后统一了方法区实现。"
+    },
+    {
+      "q": "对象创建的过程是怎样的？内存怎么分配？",
+      "a": "① 类加载检查（常量池能否定位到类、是否已加载解析初始化）；② 分配内存，方式有指针碰撞（规整内存配合压缩整理 GC）和空闲列表（不规整内存），并发安全靠 CAS 重试或 TLAB（每个线程预先分配一小块 Eden）；③ 内存空间初始化为零值；④ 设置对象头（Mark Word、类元指针）；⑤ 执行 `<init>` 构造方法。"
+    },
+    {
+      "q": "常见的垃圾回收算法和收集器有哪些？G1 有什么特点？",
+      "a": "算法：标记-清除（碎片）、复制（新生代）、标记-整理（老年代）、分代收集。收集器：Serial / Serial Old（单线程）、Parallel Scavenge / Parallel Old（吞吐优先，JDK 8 默认）、CMS（并发标记清除、低延迟、有碎片）、G1（Region 分区、按回收价值优先、可设停顿目标，JDK 9+ 默认）、ZGC（并发整理，毫秒级停顿）。G1 把堆分成大小相等的 Region，年轻代和老年代不再是连续区域，通过 Remembered Set 处理跨区引用，用 `-XX:MaxGCPauseMillis` 设定目标停顿时间。"
+    },
+    {
+      "q": "强引用、软引用、弱引用、虚引用有什么区别？",
+      "a": "强引用：普通 new 引用，可达就绝不回收；软引用：内存不足时才回收，适合做缓存（如图片缓存）；弱引用：下一次 GC 必回收，ThreadLocalMap 的 key、WeakHashMap 使用它；虚引用：不能访问对象，仅在对象被回收时收到通知，用于管理堆外内存（如 DirectByteBuffer 的 Cleaner）。"
+    }
+  ],
+  "quiz": [
+    {
+      "q": "下列关于 JVM 运行时数据区的说法，正确的是？",
+      "options": ["堆是线程私有的", "程序计数器是线程共享的", "JDK 8 中字符串常量池和静态变量都在堆中", "虚拟机栈属于线程共享区域"],
+      "answer": 2,
+      "explain": "JDK 7 起字符串常量池移到堆中，JDK 8 起静态变量也在堆中；程序计数器、虚拟机栈、本地方法栈是线程私有的，堆和方法区是线程共享的。"
+    },
+    {
+      "q": "栈溢出（StackOverflowError）最常见的原因是？",
+      "options": ["堆内存设置过大", "方法递归调用没有终止条件、栈帧累积过多", "创建了太多对象", "元空间不足"],
+      "answer": 1,
+      "explain": "每个方法调用压入一个栈帧，无限递归会耗尽栈深度；可以通过 -Xss 调整每个线程的栈大小，但根治要修正递归逻辑。"
+    },
+    {
+      "q": "程序报错 `java.lang.OutOfMemoryError: unable to create native thread`，最可能的原因是？",
+      "options": ["堆内存不够大", "元空间不足", "线程数量过多（或每个线程栈过大 / 受容器内存限制）导致操作系统无法再创建线程", "直接内存不足"],
+      "answer": 2,
+      "explain": "每个 Java 线程都需要操作系统线程栈（-Xss，默认约 1MB）等本地资源；线程数过多、-Xss 过大或容器内存上限限制时，会报无法创建本地线程，而不是堆溢出。"
+    }
+  ]
+}

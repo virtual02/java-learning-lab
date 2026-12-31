@@ -1,0 +1,1200 @@
+{
+  "phases": [
+    {
+      "id": "p1",
+      "title": "阶段一 · 语言地基",
+      "week": "W1–3",
+      "summary": "语法、面向对象、常用 API 与对象契约",
+      "points": [
+        {
+          "id": "string-pool",
+          "title": "String 与字符串常量池",
+          "tagline": "一行字读懂 ==、equals 和 intern 到底在比什么",
+          "demoKey": "string"
+        },
+        {
+          "id": "equals-hashcode",
+          "title": "equals 与 hashCode 契约",
+          "tagline": "为什么重写 equals 必须同时重写 hashCode",
+          "demoKey": null
+        }
+      ]
+    },
+    {
+      "id": "p2",
+      "title": "阶段二 · 核心内功",
+      "week": "W4–7",
+      "summary": "集合源码、并发、线程池与 JVM",
+      "points": [
+        {
+          "id": "arraylist",
+          "title": "ArrayList 扩容机制",
+          "tagline": "为什么循环里一直 add，偶尔会“卡一下”",
+          "demoKey": "arraylist"
+        },
+        {
+          "id": "hashmap",
+          "title": "HashMap：数组 + 链表 + 扩容",
+          "tagline": "从 hash 扰动到 rehash，每一步都摊开看",
+          "demoKey": "hashmap"
+        },
+        {
+          "id": "counter",
+          "title": "竞态、synchronized 与 CAS",
+          "tagline": "8 个线程各加 5 万次，为什么结果少了",
+          "demoKey": "counter"
+        },
+        {
+          "id": "threadpool",
+          "title": "线程池：七个参数与任务调度",
+          "tagline": "核心线程、队列、临时线程、拒绝策略的触发顺序",
+          "demoKey": "pool"
+        },
+        {
+          "id": "jvm-memory",
+          "title": "JVM 运行时内存与 GC",
+          "tagline": "用真实的 MXBean 观察堆、非堆和线程",
+          "demoKey": "jvm"
+        }
+      ]
+    },
+    {
+      "id": "p3",
+      "title": "阶段三 · 工程与框架",
+      "week": "W8–11",
+      "summary": "MySQL 索引与 Spring 核心原理",
+      "points": [
+        {
+          "id": "mysql-index",
+          "title": "联合索引：最左前缀、回表与覆盖索引",
+          "tagline": "一条 SQL 到底扫了多少行",
+          "demoKey": "index"
+        },
+        {
+          "id": "ioc-circular",
+          "title": "Spring IoC、AOP 与循环依赖",
+          "tagline": "手写一个 mini-Spring 容器看它怎么工作",
+          "demoKey": "ioc"
+        }
+      ]
+    },
+    {
+      "id": "p4",
+      "title": "阶段四 · 实战与冲刺",
+      "week": "W12+",
+      "summary": "高并发场景与限流算法",
+      "points": [
+        {
+          "id": "ratelimit",
+          "title": "限流算法：令牌桶、滑动窗口与固定窗口",
+          "tagline": "同样的流量，为什么三种算法放行的结果不一样",
+          "demoKey": "ratelimit"
+        }
+      ]
+    }
+  ],
+  "points": {
+    "string-pool": {
+      "id": "string-pool",
+      "title": "String 与字符串常量池",
+      "tagline": "一行字读懂 ==、equals 和 intern 到底在比什么",
+      "phase": "阶段一 · 语言地基",
+      "tags": [
+        "Java 基础",
+        "JVM 内存"
+      ],
+      "demoKey": "string",
+      "demoTitle": "实时演示：== 比较的到底是什么",
+      "project": "对应演示：StringDemoController",
+      "concept": "**String 是不可变类**：类被 `final` 修饰，内部保存字符的数组也是 `private final`（JDK 8 是 `char[] value`，JDK 9 之后改为 `byte[] value` 以节省空间）。所有看起来“修改”字符串的方法——`substring`、`replace`、`concat`、`toUpperCase`——都会**返回新对象**，原对象保持不变；`hashCode` 也会被缓存下来，只计算一次。\n\n**字符串常量池（String Pool）** 是一块全局的、按内容去重的字符串缓存。用双引号写出的字面量在类加载解析时就会尝试放入池中，内容相同的字面量只保留一份，所以 `\"java\" == \"java\"` 为 `true`。JDK 7 之前常量池在永久代，JDK 7 起搬到了**堆**中，这样它也能被垃圾回收。\n\n`new String(\"java\")` 则不同：字面量 `\"java\"` 先进入常量池，`new` 又会在堆上**新建一个对象**，两者的引用地址不同。`==` 比较引用地址，所以为 `false`；`equals()` 被 String 重写过，逐字符比较内容，所以为 `true`；`intern()` 会返回常量池中那个规范字符串的引用，因此 `new String(\"java\").intern() == \"java\"` 又变回 `true`。\n\n还有两个容易忽略的细节：**编译期常量折叠**会把 `\"ja\" + \"va\"` 直接算成 `\"java\"` 放进常量池；被 `final` 修饰、且在声明处就用常量初始化的变量同样属于编译期常量，`prefix + \"va\"` 也会被折叠。反过来，只要参与拼接的是普通变量或方法返回值，就会在运行期生成新对象（JDK 8 由编译器改写成 `StringBuilder`，JDK 9+ 改用 `invokedynamic` + `StringConcatFactory`）。\n\n最后要记住 `intern()` 不是免费的优化：被 intern 的字符串会被常量池长期引用，大量动态字符串调用 `intern()` 可能让池不断膨胀、增加 GC 压力。",
+      "deep": [
+        {
+          "title": "三个容易混淆的“常量池”",
+          "body": "Class 文件常量池、运行时常量池、字符串常量池不是一回事：\n\n- **Class 文件常量池**：`.class` 文件里的一张表，存放字面量、类名、方法名、描述符等符号引用，是静态文件内容；\n- **运行时常量池**：类加载后每个类在方法区（JDK 8 起为元空间）里的运行期表示，存放 Class 文件常量池的内容以及运行期产生的常量；\n- **字符串常量池**：全局唯一，存放的是**字符串对象的引用**，JDK 7 起位于堆中。\n\n所以说“字面量在常量池”时，字符串对象本体在堆里，池里存的是指向它的引用。JDK 7 把字符串常量池从永久代迁到堆，是因为永久代空间有限、回收条件苛刻，字符串量大时很容易 PermGen OOM；放到堆里后可以像普通对象一样被回收，也能被更多场景共享。"
+        },
+        {
+          "title": "编译期常量折叠的边界",
+          "body": "只有**编译期常量**（字面量、`final` 基本类型、声明处用常量表达式初始化的 `final String`）参与的拼接，才会在编译期折叠：\n\n```java\nfinal String A = \"ja\";\nString s1 = A + \"va\";             // 折叠 → \"java\"，与字面量同一对象\nString b = \"ja\";\nString s2 = b + \"va\";             // b 不是 final，运行期拼接 → 新对象\nfinal String C = String.valueOf(\"ja\");\nString s3 = C + \"va\";             // 初值是方法调用，不是常量 → 新对象\n```\n\n判断口诀：**编译器能不能不看运行结果就直接算出结果**。能，结果就进常量池；不能，就运行期新建对象。IDE 里经常能看到 `s1 == \"java\"` 是 `true` 而 `s2 == \"java\"` 是 `false`，根源就在这里。"
+        },
+        {
+          "title": "字符串拼接的演进与循环陷阱",
+          "body": "JDK 8 中 `a + b + c` 会被 javac 改写成 `new StringBuilder().append(a).append(b).append(c).toString()`；JDK 9+ 改用 `invokedynamic` 绑定到 `StringConcatFactory`，按参数类型生成更直接的拼接逻辑。\n\n不管哪个版本，一行 `+` 在循环里都会放大成大量临时对象：\n\n```java\n// 反例：循环里反复创建 StringBuilder 与 String，O(n²) 复制\nString result = \"\";\nfor (int i = 0; i < 10000; i++) {\n    result += i;\n}\n\n// 正例：一个 StringBuilder 复用到底\nStringBuilder sb = new StringBuilder(10000);\nfor (int i = 0; i < 10000; i++) {\n    sb.append(i);\n}\nString ok = sb.toString();\n```\n\n循环拼接用 `StringBuilder`（非线程安全、快）；确实有多线程共享需求才用 `StringBuffer`（方法带 `synchronized`）。"
+        }
+      ],
+      "points": [
+        "`==` 比较引用地址，`equals()` 比较内容；String 重写了 equals。",
+        "字面量进入常量池并复用；`new String(...)` 每次都在堆上新建对象。",
+        "编译期常量拼接（`\"ja\" + \"va\"`、`final` 常量变量）会被折叠，结果仍在池中。",
+        "运行期拼接（普通变量或方法返回值参与）会创建新对象，不在池中。",
+        "JDK 7 起字符串常量池位于堆中；JDK 9 起 String 内部改用 `byte[]` 存储。",
+        "`intern()` 返回池中的规范引用；不要用它给大量动态字符串做“缓存”。"
+      ],
+      "code": "String s1 = \"java\";\nString s2 = \"java\";\nString s3 = new String(\"java\");\nString s4 = new String(\"java\").intern();\nString a = \"ja\";\nString s5 = a + \"va\";\nfinal String prefix = \"ja\";\nString s6 = prefix + \"va\";\n\nSystem.out.println(s1 == s2);   // true  同一常量池对象\nSystem.out.println(s1 == s3);   // false new 在堆上新建\nSystem.out.println(s1 == s4);   // true  intern() 返回池中引用\nSystem.out.println(s1 == s5);   // false 运行期拼接\nSystem.out.println(s1 == s6);   // true  final 常量折叠",
+      "pitfalls": [
+        "用 `==` 比较字符串内容：只有两边都是编译期常量时才“碰巧”为 true，接口返回值、用户输入、JSON 解析结果必须用 `equals` / `Objects.equals`。",
+        "以为 `final String` 一定折叠：`final String s = other.get();` 是运行期赋值，不参与常量折叠。",
+        "在循环里写 `s += x`：每次迭代都会创建新的 `StringBuilder` 和 `String`，数据量大时是明显的性能问题。",
+        "把 `intern()` 当缓存：常量池中的字符串长期存活且难以回收，动态生成的大字符串大量 intern 会带来内存压力。",
+        "混淆三个“常量池”：字面量对象在堆里，字符串常量池存的是引用，运行时常量池在元空间。"
+      ],
+      "interview": [
+        {
+          "q": "为什么 String 要设计成不可变的？",
+          "a": "四点：**安全**（类名、文件路径、SQL 参数等作为参数传递时不会被调用方篡改）；**可缓存 hash**（hashCode 只算一次，做 HashMap 的 key 非常高效）；**可共享**（常量池和多处字面量可以安全复用，节省内存）；**线程安全**（多线程并发读取无需任何同步）。"
+        },
+        {
+          "q": "`String s = new String(\"abc\");` 创建了几个对象？",
+          "a": "如果常量池里原本没有 `abc`，一共 2 个：池中一个字面量对象 + 堆上一个 new 出来的对象；如果池里已有 `abc`，则只新建 1 个堆对象。注意引用 `s` 指向的是堆上 new 出来的那个。"
+        },
+        {
+          "q": "`intern()` 做了什么？JDK 7 前后有什么变化？",
+          "a": "`intern()` 检查常量池：已有内容相等的字符串就返回池中引用；没有则把当前字符串的引用放入池中再返回。JDK 7 之前常量池在永久代，intern 时可能需要把对象复制一份到永久代；JDK 7 起常量池在堆中，直接存引用，不再复制，避免了永久代溢出。"
+        },
+        {
+          "q": "String、StringBuilder、StringBuffer 有什么区别？",
+          "a": "String 不可变，每次拼接产生新对象；StringBuilder 可变、非线程安全，单线程拼接首选，底层是可扩容的字符数组；StringBuffer 可变、方法用 `synchronized` 修饰，线程安全但性能较低。少量拼接（编译器可优化）可以直接用 `+`，循环或大量拼接应显式使用 StringBuilder。"
+        },
+        {
+          "q": "为什么 JDK 7 要把字符串常量池从永久代移到堆里？",
+          "a": "永久代大小受限（`-XX:MaxPermSize`）且回收效率低，大量字符串场景容易 `PermGen space` OOM；堆内存更大、回收更成熟，迁移后常量池字符串可以被正常 GC，也便于统一管理。JDK 8 随后用元空间彻底取代了永久代。"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "`String s = \"ja\"; String t = s + \"va\"; System.out.println(t == \"java\");` 输出什么？",
+          "options": [
+            "true",
+            "false",
+            "编译错误",
+            "抛异常"
+          ],
+          "answer": 1,
+          "explain": "s 不是编译期常量（普通变量），`s + \"va\"` 在运行期拼接产生新对象，与常量池中的 `\"java\"` 地址不同，所以是 false。"
+        },
+        {
+          "q": "下列哪种写法能让 `==` 的结果为 true？",
+          "options": [
+            "new String(\"x\") == \"x\"",
+            "new String(\"x\").intern() == \"x\"",
+            "new String(\"x\") == new String(\"x\")",
+            "\"x\" + System.currentTimeMillis() == \"x\""
+          ],
+          "answer": 1,
+          "explain": "intern() 返回常量池中该字符串的引用，与字面量指向同一个对象；new 一定新建，运行期拼接也一定新建。"
+        },
+        {
+          "q": "`final String a = \"ja\"; String b = a + \"va\"; System.out.println(b == \"java\");` 输出什么？",
+          "options": [
+            "false",
+            "true",
+            "编译错误",
+            "运行期抛异常"
+          ],
+          "answer": 1,
+          "explain": "a 是 final 修饰、在声明处用字面量初始化的编译期常量，`a + \"va\"` 在编译期折叠为 `\"java\"`，与字面量指向常量池中同一个对象。"
+        }
+      ]
+    },
+    "equals-hashcode": {
+      "id": "equals-hashcode",
+      "title": "equals 与 hashCode 契约",
+      "tagline": "为什么重写 equals 必须同时重写 hashCode",
+      "phase": "阶段一 · 语言地基",
+      "tags": [
+        "Java 基础",
+        "集合"
+      ],
+      "demoKey": null,
+      "demoTitle": "本节以概念、面试追问与自测为主",
+      "project": "对应练习：EqualsContractDemo",
+      "concept": "`Object` 默认的 `equals` 就是 `==`（比较地址），`hashCode` 通常由对象地址导出。只要你认为“两个不同对象内容相同就算相等”，就必须重写 `equals`。\n\nJava 给 `equals` 规定了一条**契约**：\n\n1. **自反**：`x.equals(x)` 为 true；\n2. **对称**：`x.equals(y)` 与 `y.equals(x)` 结果相同；\n3. **传递**：`x.equals(y)` 且 `y.equals(z)` 则 `x.equals(z)`；\n4. **一致**：只要参与比较的字段没变，多次调用结果不变；\n5. **非空**：`x.equals(null)` 必须返回 false，而不是抛异常。\n\n同时还有一条与 `hashCode` 的联动约定：**`equals` 为 true 的两个对象，`hashCode` 必须相等；`hashCode` 相等的对象，`equals` 不一定为 true（哈希冲突）。**\n\nHashMap / HashSet 查找元素分两步：先用 `hashCode` 定位桶，再在桶内用 `equals` 逐个比较。只重写 `equals` 不重写 `hashCode`，两个“相等”的对象会被分到不同的桶里，于是 `set.add(a); set.add(b);` 会存进去两个，`map.get(b)` 也拿不到 `a` 对应的值。\n\n实现时，用到的字段在 `equals` 和 `hashCode` 里必须保持一致；比较引用字段用 `Objects.equals`，计算哈希用 `Objects.hash(...)`，或者交给 IDE 生成，避免手写出错。\n\n实践里还有几个细节：`Integer`、`Long` 等包装类型的 `equals` 比较数值，但 `==` 只在缓存范围内（-128~127）为 true，比较值时不要用 `==`；浮点字段建议用 `Float.compare` / `Double.compare`；子类重写 equals 时如果用 Lombok 的 `@EqualsAndHashCode`，要明确 `callSuper`；JDK 16 起的 `record` 会基于全部组件自动生成 equals / hashCode，值对象可以优先使用。",
+      "deep": [
+        {
+          "title": "契约五条：每条都对应一个真实的坑",
+          "body": "逐条看为什么需要这些约定：\n\n- **自反**：`list.contains(x)` 会先判断 `x == o` 还是 `x.equals(o)`，如果 `equals` 写成“永不相等”，集合连自己都找不到自己；\n- **对称**：最经典的错误是 `equals` 里用 `instanceof` 判断“父类/接口”。点（x, y）和带颜色的点（x, y, color）互相比较时，`point.equals(colorPoint)` 和 `colorPoint.equals(point)` 可能都返回 true，破坏对称性，放进 Set 会出现重复；\n- **传递**：带颜色的点和普通点混在一起比较时，很容易出现 A=B、B=C 但 A≠C；\n- **一致**：`equals` 依据了可变字段，对象放进 HashSet 后修改字段，哈希值变了，就再也找不到；\n- **非空**：`x.equals(null)` 进入方法后直接访问 `this.name.equals(other.name)` 中的 `other.name`，会抛出 `NullPointerException`。\n\n一个安全的 `equals` 模板：先 `==` 快速返回 true；再判断 `null` 和类型；强转后按业务字段逐一用 `Objects.equals` 比较。"
+        },
+        {
+          "title": "HashMap 里 hashCode 与 equals 如何配合",
+          "body": "HashMap 的查找链路是：`hash(key)` 做扰动 → `(n - 1) & hash` 定位桶 → 桶内按链表或红黑树逐个节点比较。每个节点匹配成功的条件是：\n\n```java\nif (e.hash == hash && (e.key == key || key.equals(e.key))) { ... }\n```\n\n注意这里先比 `hash`，再比引用或 `equals`。所以 `hashCode` 决定对象落在哪个桶，`equals` 决定桶内哪一个节点是“同一个 key”。\n\n如果只重写 `equals`、不重写 `hashCode`，默认 `hashCode` 基于地址生成：两个内容相等的对象哈希不同 → 落到不同桶 → 存两个、查不到。反过来，只重写 `hashCode` 不重写 `equals`，它们会落到同一个桶，但 `equals` 按地址比较为 false，于是同一个桶里挂成一条链表，也存两个。\n\n另外，`hashCode` 允许冲突（例如 `\"Aa\"` 和 `\"BB\"` 的 hashCode 都是 2112），冲突本身不影响正确性，只会让桶内链表变长，影响性能。"
+        },
+        {
+          "title": "getClass 还是 instanceof？以及 TreeMap 的一致性",
+          "body": "比较类型时有两种写法：\n\n- `if (getClass() != other.getClass()) return false;`：严格，只有同一个类才可能相等，天然满足对称性，但对 Hibernate 代理对象等子类不友好；\n- `if (!(other instanceof Person)) return false;`：宽松，允许子类相等，但必须在子类里保证比较逻辑不会破坏对称性，否则会出现“父类对象等于子类对象、子类对象却不等于父类对象”。\n\n另一个容易被忽略的点：`TreeSet` / `TreeMap` 不依赖 `equals` 去重，而是用 `compareTo` / `Comparator` 判断是否相等——compareTo 返回 0 就视为同一个 key。所以如果 `compareTo` 的比较字段与 `equals` 不一致，会出现“equals 为 false 的两个对象在 TreeSet 里只有一个”的现象。设计时让二者保持一致。"
+        }
+      ],
+      "points": [
+        "默认 equals 比较地址；值对象需要同时重写 equals 与 hashCode。",
+        "equals 必须满足自反、对称、传递、一致、非空五条契约。",
+        "equals 为 true 则 hashCode 必须相等；hashCode 相同只说明可能冲突。",
+        "equals 与 hashCode 使用的字段必须一致，且尽量选不可变字段。",
+        "只重写 equals 不重写 hashCode，HashSet / HashMap 会出现重复元素和查不到的问题。",
+        "TreeSet / TreeMap 按 compareTo / Comparator 判等，二者要避免与 equals 不一致。"
+      ],
+      "code": "@Override\npublic boolean equals(Object o) {\n    if (this == o) return true;\n    if (o == null || getClass() != o.getClass()) return false;\n    Person other = (Person) o;\n    return age == other.age\n            && Objects.equals(name, other.name)\n            && Objects.equals(phone, other.phone);\n}\n\n@Override\npublic int hashCode() {\n    return Objects.hash(name, age, phone);\n}\n\n// 反例：只重写 equals 不重写 hashCode\nSet<BadPerson> set = new HashSet<>();\nset.add(new BadPerson(\"张三\", 20));\nset.add(new BadPerson(\"张三\", 20));\nSystem.out.println(set.size()); // 2，违背“值相等”的预期",
+      "pitfalls": [
+        "只重写 `equals` 不重写 `hashCode`：HashMap / HashSet 会出现“存两个、查不到、删不掉”。",
+        "把可变字段放进 `equals` / `hashCode`：对象作为 key 后修改字段，哈希变化，集合里就定位不到了。",
+        "参数类型写错导致**重载**而不是重写：写成 `boolean equals(Person p)`、漏掉 `@Override`，集合调用的仍是 `Object.equals`；务必加 `@Override` 让编译器检查。",
+        "`equals` 里使用了 `instanceof` 却让子类“永远不等于父类”，或父类判断逻辑被子类继承后造成不对称。",
+        "直接访问 `other` 的字段前不判空：`name.equals(other.name)` 在 `other == null` 或字段为 null 时抛 NPE。"
+      ],
+      "interview": [
+        {
+          "q": "两个对象的 hashCode 相同，equals 一定为 true 吗？",
+          "a": "不一定。哈希冲突很常见（例如字符串 `Aa` 和 `BB` 的 hashCode 都是 2112），HashMap 会继续用 equals 比较来区分；只要 equals 为 true 的对象 hashCode 一定相同即可。"
+        },
+        {
+          "q": "为什么重写 equals 时必须重写 hashCode？",
+          "a": "HashMap 查找分两步：先用 hashCode 定位桶，再在桶内用 equals 比较。如果两个相等对象的 hashCode 不同，会落到不同桶里，永远查不到。契约要求 equal 对象必须有相同的 hash。"
+        },
+        {
+          "q": "只重写 equals、不重写 hashCode，把对象作为 HashMap 的 key 再 get，会发生什么？",
+          "a": "大概率 get 不到。两个内容相同的对象 hashCode 不同，落到了不同桶；同时用这个类做 HashSet 时也会存进两个“相等”元素。"
+        },
+        {
+          "q": "如何写一个正确的 equals 方法？",
+          "a": "① `if (this == o) return true;`；② `if (o == null) return false;`；③ 判断类型（`getClass()` 或 `instanceof`）；④ 强转后对每个业务字段用 `Objects.equals` 比较，基本类型直接 `==`，double/float 用 `Double.compare` / `Float.compare`；⑤ 保持与 `hashCode` 字段一致，并加上 `@Override`。"
+        },
+        {
+          "q": "为什么用可变对象作为 HashMap 的 key 有风险？",
+          "a": "key 的 hashCode 依赖字段值。插入后修改字段值，hashCode 变化，再次查找时会被定位到错误的桶，即使 equals 仍能匹配也找不到；如果多个 key 因此变化，还可能让元素彼此覆盖。应使用不可变对象或不参与哈希的不可变字段作为 key。"
+        },
+        {
+          "q": "equals 与 compareTo 有什么一致性的要求？",
+          "a": "强烈建议 `compareTo == 0` 与 `equals == true` 保持一致。TreeSet / TreeMap 用比较结果判重，若不一致会出现“equals 不相等但集合去重了”的奇怪行为（如 new BigDecimal(\"1.0\") 与 new BigDecimal(\"1.00\")）。"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "只重写 equals、不重写 hashCode，把对象作为 HashMap 的 key 再 get，会发生什么？",
+          "options": [
+            "一定能取到",
+            "通常取不到（被定位到不同的桶）",
+            "编译报错",
+            "抛 NullPointerException"
+          ],
+          "answer": 1,
+          "explain": "两个“相等”的对象 hashCode 不同，落到不同桶，get 时自然找不到；这也是必须同时重写 hashCode 的原因。"
+        },
+        {
+          "q": "以下哪项违背了 equals 契约？",
+          "options": [
+            "先判断 == 再逐个比较字段",
+            "使用 Objects.equals 比较引用字段",
+            "把任意不同类型的对象都判为相等",
+            "用 getClass() 判断类型后再比较字段"
+          ],
+          "answer": 2,
+          "explain": "这会破坏对称性：如果 A.equals(B) 对任意类型都返回 true，那么对 null 或无关类型的比较也会出错，且 compare 结果无法保持一致。"
+        },
+        {
+          "q": "两个对象 equals 为 true 但 hashCode 不同，把它们先后 add 进 HashSet，结果是什么？",
+          "options": [
+            "只保留一个元素，且不会覆盖",
+            "两个都会存进去（size 为 2）",
+            "抛异常",
+            "第二个覆盖第一个，size 为 1"
+          ],
+          "answer": 1,
+          "explain": "HashSet 先按 hashCode 找桶。两个对象 hashCode 不同，被分到不同的桶，根本不会触发 equals 比较，所以两个都被加入，size 为 2。"
+        }
+      ]
+    },
+    "arraylist": {
+      "id": "arraylist",
+      "title": "ArrayList 扩容机制",
+      "tagline": "为什么循环里一直 add，偶尔会“卡一下”",
+      "phase": "阶段二 · 核心内功",
+      "tags": [
+        "集合源码"
+      ],
+      "demoKey": "arraylist",
+      "demoTitle": "实时演示：逐步插入，观察 capacity 与复制次数",
+      "project": "对应子项目：wheel/MiniArrayList",
+      "concept": "ArrayList 底层是一个**动态数组**：`transient Object[] elementData` 存放元素，`int size` 记录实际元素个数，`modCount` 记录结构性修改次数（用于 fail-fast）。数组长度叫 capacity（容量），和元素个数是两个概念——`size()` 返回元素数量，容量只能通过扩容事件间接观察。\n\nJDK 8 的扩容策略：\n\n- 无参构造 `new ArrayList<>()` 时内部是共享的空数组，**第一次 add** 才扩容到默认容量 10；\n- 装不下时，新容量 = 旧容量 + 旧容量 >> 1，即 **1.5 倍**（10 → 15 → 22 → 33…）；\n- 如果 1.5 倍仍不够（例如 `addAll` 一次加入很多元素），就直接扩到所需的最小容量；\n- 扩容靠 `Arrays.copyOf` 申请新数组并整体复制，是一次 O(n) 操作，所以 `add` 偶尔会“卡一下”；\n- 能预估数据量时，用 `new ArrayList<>(expectedSize)` 或 `ensureCapacity` 预分配，可以避免多次扩容与复制。\n\n高频操作的复杂度：`get(i)` / `set(i, e)` 是 O(1)；尾部 `add` 均摊 O(1)；中间 `add` / `remove` 要移动后续元素，是 O(n)；`contains` 是 O(n)。删除元素不会自动缩容（除非调用 `trimToSize()`），大量删除后数组仍占着原来的容量。\n\n还要注意两件事：**ArrayList 不是线程安全的**，多线程同时 add 可能互相覆盖、size 不准，甚至抛 `ArrayIndexOutOfBoundsException`，并发读多写少可用 `CopyOnWriteArrayList`，或对写操作加锁 / `Collections.synchronizedList`；`Arrays.asList(...)` 返回的是长度固定的列表（可以 set，不能 add/remove），`Collections.emptyList()` 与 `List.of(...)` 则是不可变列表。",
+      "deep": [
+        {
+          "title": "1.5 倍扩容的代价：为什么不是 2 倍",
+          "body": "按 1.5 倍增长时，容量序列是 10、15、22、33…，把所有历史容量加起来约为最终容量的 **2 倍**；按 2 倍增长时总和约等于最终容量。两者都是 O(n) 的总复制量、均摊到每次 add 上都是 O(1)，差别在**空间**：\n\n- 2 倍扩容会留下最多接近一半的空槽，且扩容瞬间需要同时容纳旧数组和新数组，峰值内存更高；\n- 1.5 倍扩容空间浪费更少，代价是拷贝总次数略多；\n- 无论哪种策略，**能预估大小时直接给初始容量**最划算：如已知要放 1000 个元素，`new ArrayList<>(1000)` 只分配一次，按默认增长则要扩容约 12 次。\n\n另外，`addAll` 会先计算所需最小容量，再一次性扩容，不会逐个元素触发扩容；但如果反复 `addAll` 小集合，仍建议预估总量。"
+        },
+        {
+          "title": "fail-fast：为什么遍历时 remove 会抛异常",
+          "body": "ArrayList 内部维护 `modCount`，每次 add / remove / clear 等结构性修改都会 `modCount++`。用 for-each 遍历时编译器会把它改写成 Iterator，迭代器创建时记下 `expectedModCount = modCount`，每次 `next()` 前检查两者是否相等，不等就抛 `ConcurrentModificationException`（并发修改异常）。\n\n```java\nList<String> list = new ArrayList<>(Arrays.asList(\"a\", \"b\", \"c\"));\nfor (String s : list) {\n    if (\"b\".equals(s)) {\n        list.remove(s);   // 单线程也会抛 ConcurrentModificationException\n    }\n}\n\n// 正确做法一：迭代器自己的 remove\nIterator<String> it = list.iterator();\nwhile (it.hasNext()) {\n    if (\"b\".equals(it.next())) it.remove();\n}\n\n// 正确做法二：removeIf 或倒序下标删除\nlist.removeIf(\"b\"::equals);\n```\n\nfail-fast 只是**尽最大努力**发现错误，不是并发安全保障，也不保证一定抛出；CopyOnWriteArrayList 的迭代器基于快照，遍历时修改不会抛异常（fail-safe），但读到的是旧数据。"
+        },
+        {
+          "title": "几种构造方式的细节差异",
+          "body": "同样写 `new ArrayList<>(0)` 与 `new ArrayList<>()`，扩容节奏并不一样：\n\n- `new ArrayList<>()`：内部指向 `DEFAULTCAPACITY_EMPTY_ELEMENTDATA`，首次 add 直接扩到 **10**；\n- `new ArrayList<>(0)`：内部指向 `EMPTY_ELEMENTDATA`，首次 add 只扩到所需最小容量，之后是 1 → 2 → 3 → 4 → 6 → 9…（按 1.5 倍）；\n- `new ArrayList<>(collection)`：直接拷贝成数组；集合大小在 1~9 之间时容量取 10。\n\n本项目的 `MiniArrayList` 为了演示直观做了简化：只要从 0 容量起步，首次 add 就按 10 处理，之后完全按 1.5 倍增长。看演示时记住这一点即可，真实源码里两种空数组是刻意区分的。"
+        }
+      ],
+      "points": [
+        "size 是元素个数，capacity 是数组长度，两者不是一回事。",
+        "JDK 8：无参构造首次 add 扩到 10，之后按 1.5 倍增长（10 → 15 → 22 → 33…）。",
+        "扩容 = 申请新数组 + 整体复制（Arrays.copyOf），是 add 偶尔变慢的根源。",
+        "已知数据量时用带容量构造器或 `ensureCapacity` 预分配，避免多次扩容。",
+        "中间插入/删除要移动元素，复杂度 O(n)；删除后不会自动缩容。",
+        "ArrayList 非线程安全；遍历时改结构会触发 fail-fast 的 ConcurrentModificationException。"
+      ],
+      "code": "public boolean add(E e) {\n    if (size + 1 > data.length) {\n        grow(size + 1);\n    }\n    data[size++] = e;\n    return true;\n}\n\nprivate void grow(int minCapacity) {\n    int old = data.length;\n    int nw;\n    if (old == 0) {\n        nw = Math.max(10, minCapacity);      // 首次扩容按 10\n    } else {\n        nw = old + (old >> 1);               // 1.5 倍\n        if (nw < minCapacity) nw = minCapacity;\n    }\n    data = Arrays.copyOf(data, nw);          // 申请新数组并整体复制\n    growEvents.add(new int[]{size + 1, old, nw});\n}",
+      "pitfalls": [
+        "用 for-each 遍历时调用 `list.remove(x)`：即使单线程也会触发 `ConcurrentModificationException`，应使用 `Iterator.remove()`、`removeIf` 或倒序下标删除。",
+        "`Arrays.asList(...)` 返回的不是 ArrayList：长度固定，`add` / `remove` 会抛 `UnsupportedOperationException`；要可变请包一层 `new ArrayList<>(Arrays.asList(...))`。",
+        "认为 `new ArrayList<>(0)` 与 `new ArrayList<>()` 等价：JDK 8 中前者首次扩容为 1 而不是 10，后者才走默认容量 10。",
+        "忽略频繁扩容的性能损耗：大列表不给初始容量，会产生多次数组复制和 GC 压力；但也不要乱 `trimToSize`，多次删除后再扩容又会重新复制。",
+        "多线程直接 add 同一 ArrayList：会出现元素丢失、size 不准、数组越界，它不是线程安全容器。",
+        "以为删除元素后内存立刻释放：ArrayList 不会自动缩容，`remove` 只是把对应位置置为 null 并移动元素。"
+      ],
+      "interview": [
+        {
+          "q": "JDK 7 和 JDK 8 的 ArrayList 扩容有什么不同？",
+          "a": "JDK 7 在无参构造时就创建容量为 10 的数组，扩容公式 `oldCapacity + (oldCapacity >> 1)`；JDK 8 改为无参构造用空数组、首次 add 才扩到 10，新增 `grow` 方法并区分默认空数组与指定 0 容量的空数组。两者的增长倍率都是 1.5 倍。"
+        },
+        {
+          "q": "为什么 ArrayList 扩容是 1.5 倍，而不是 2 倍？",
+          "a": "1.5 倍在空间浪费和拷贝次数之间取折中：2 倍增长时容量最多浪费近一半，且扩容瞬间内存峰值高；1.5 倍浪费更少，虽然历史拷贝总量约为最终容量的 2 倍，但均摊仍是 O(1)。另外 1.5 倍 `old + (old >> 1)` 用移位实现，效率高。"
+        },
+        {
+          "q": "遍历 ArrayList 时删除元素为什么会抛异常？怎么正确删除？",
+          "a": "for-each 底层是 Iterator，创建时记录 `expectedModCount`；list.remove 会让 `modCount` 增加，迭代器 `next()` 校验 `modCount != expectedModCount` 时抛 `ConcurrentModificationException`，这是 fail-fast 机制。正确方式：用 `Iterator.remove()`、`removeIf(...)`，或从后往前按下标删除。"
+        },
+        {
+          "q": "ArrayList 和 LinkedList 怎么选？",
+          "a": "ArrayList 基于数组，随机访问 O(1)，内存连续、缓存命中率高，尾部追加均摊 O(1)，中间插入删除 O(n)；LinkedList 基于双向链表，头尾插入删除 O(1)，但随机访问 O(n)，每个节点额外存前驱后继指针，内存占用更大、缓存局部性差。实际业务中绝大多数场景 ArrayList 更优，需要队列/双端队列时优先用 ArrayDeque。"
+        },
+        {
+          "q": "ArrayList 线程安全吗？怎么做到线程安全？",
+          "a": "不安全，并发 add 可能导致元素覆盖、size 不准、数组越界。可选方案：`Collections.synchronizedList`（读写都加同一把锁）、`CopyOnWriteArrayList`（写时复制，读无锁，适合读多写少，但写开销大且读到的可能是旧数据）、或加锁/使用线程安全的队列。"
+        },
+        {
+          "q": "ArrayList 删除元素后数组会缩小吗？",
+          "a": "不会自动缩容，只是把 `size` 减一、对应槽位置 null 并移动后续元素。如果确实要释放空间，可以显式调用 `trimToSize()`，把容量压缩到与 size 一致，但要注意之后再次 add 又会触发扩容。"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "空 ArrayList 第一次 add 一个元素后，capacity 是多少？",
+          "options": [
+            "1",
+            "10",
+            "15",
+            "0"
+          ],
+          "answer": 1,
+          "explain": "JDK 8 无参构造是空数组，首次 add 时扩容到默认容量 10（DEFAULT_CAPACITY）。"
+        },
+        {
+          "q": "容量从 10 开始，连续 add 到第 16 个元素时，容量会变为？",
+          "options": [
+            "20",
+            "22",
+            "25",
+            "30"
+          ],
+          "answer": 1,
+          "explain": "10 + (10 >> 1) = 15；15 满了之后 15 + (15 >> 1) = 22。插入第 16 个元素前需要扩容到 22。"
+        },
+        {
+          "q": "用 for-each 遍历 ArrayList，在循环体里调用 `list.remove(s)`，会发生什么？",
+          "options": [
+            "总是正常删除且不报错",
+            "通常立即抛出 ConcurrentModificationException",
+            "编译错误",
+            "只有多线程时才会报错"
+          ],
+          "answer": 1,
+          "explain": "单线程下也会触发 fail-fast：for-each 底层是 Iterator，list.remove 修改了 modCount，下一次 next() 校验时 expectedModCount 不等于 modCount，抛出 ConcurrentModificationException。"
+        }
+      ]
+    },
+    "hashmap": {
+      "id": "hashmap",
+      "title": "HashMap：数组 + 链表 + 扩容",
+      "tagline": "从 hash 扰动到 rehash，每一步都摊开看",
+      "phase": "阶段二 · 核心内功",
+      "tags": [
+        "集合源码",
+        "数据结构"
+      ],
+      "demoKey": "hashmap",
+      "demoTitle": "实时演示：手写 MiniHashMap 的每一步 put",
+      "project": "对应子项目：wheel/MiniHashMap",
+      "concept": "HashMap 的主干是 `Node[] table` 桶数组，每个桶挂一条链表；JDK 8 起，当链表长度达到 8 且数组容量 ≥ 64 时，链表会转为红黑树，查询从 O(n) 降为 O(log n)。\n\n一次 `put(key, value)` 的关键步骤：\n\n1. 取 `key.hashCode()` 做**扰动**：`h ^ (h >>> 16)`，让高 16 位也参与运算，减少低位相同导致的冲突；\n2. 用 `(n - 1) & hash` 算桶下标（要求容量 n 是 2 的幂，等价于 `hash % n` 但更快）；\n3. 桶为空直接放入；桶不为空则逐个比较 `hash` 与 `equals`：找到相同 key 就覆盖 value，找不到就追加到链表尾部；\n4. 插入后若 `size > threshold`（容量 × 负载因子 0.75），就把容量**扩为 2 倍**并重新分配节点。\n\n几个关键默认值：初始容量 16、负载因子 0.75、链表树化阈值 8、树退化回链表的阈值 6、最小树化容量 64、最大容量 2^30。构造时传入的初始容量会被 `tableSizeFor` 调整成不小于它的最小 2 的幂（例如传 10 实际是 16）。\n\n扩容时 JDK 8 做了优化：容量翻倍后，节点的新下标只有两种可能——留在原位置 `i`，或移到 `i + oldCap`，取决于 `hash & oldCap` 这一位是 0 还是 1，无需重新计算哈希，也不必每个节点重新取模。\n\nHashMap 允许一个 null key（固定放在桶 0）和多个 null value；遍历顺序不保证稳定；它**不是线程安全的**，并发 put 可能丢数据或 size 不准，并发场景应使用 `ConcurrentHashMap`。\n\n使用上的两个建议：`putIfAbsent`、`computeIfAbsent`、`merge` 可以把“先判断再写入”合并成一次操作，减少重复查找；预估元素数量时，初始容量可以设为 `(int) (expected / 0.75f) + 1` 再向上取到 2 的幂，避免运行中多次扩容。",
+      "deep": [
+        {
+          "title": "扰动函数与“容量必须是 2 的幂”",
+          "body": "为什么不能直接拿 `hashCode()` 对容量取模？因为 `hashCode` 的低位并不均匀：如果容量是 16，`(n - 1)` 是 `0b1111`，只取 hash 的低 4 位，高位差异被完全忽略。HashMap 的办法是先把高 16 位异或到低 16 位：\n\n```java\nstatic final int hash(Object key) {\n    int h;\n    return (key == null) ? 0 : (h = key.hashCode()) ^ (h >>> 16);\n}\n```\n\n这样高位的信息也混进了低位，桶分布更均匀。而容量是 2 的幂时，`(n - 1) & hash` 等价于 `hash % n`，却只需一次位运算。\n\n构造 HashMap 时 `tableSizeFor(cap)` 会把任意容量向上取整到 2 的幂：把 `cap - 1` 不断按位或上右移 1、2、4、8、16 位，让低位全部变成 1，最后加 1。若 `new HashMap<>(10)`，实际容量是 16，阈值是 12。"
+        },
+        {
+          "title": "扩容时的 rehash：为什么不用重新取模",
+          "body": "容量从 n 翻倍到 2n 后，`(2n - 1) & hash` 相比 `(n - 1) & hash` 只多看了新增加的那一位（也就是 `oldCap` 对应的位）：\n\n- 该位为 0：新下标 = 原下标 `i`；\n- 该位为 1：新下标 = `i + oldCap`。\n\n所以判断条件就是 `(e.hash & oldCap) == 0`。JDK 8 把每条链表拆成 lo 链和 hi 链，分别挂到新数组的 `j` 和 `j + oldCap` 位置，并**保持节点相对顺序**（不再是 JDK 7 的头插法），避免并发扩容时形成环形链表。\n\n演示里当 `size + 1 > threshold` 时先扩容再插入，用来把 RESIZE 步骤和移动明细独立展示出来；JDK 8 真实实现是先插入、再 `if (++size > threshold) resize()`。两者最终容量增长节点相同，只是步骤顺序略有差异。"
+        },
+        {
+          "title": "树化与退化：为什么是 8 和 64",
+          "body": "链表查询是 O(n)，冲突严重时性能会退化，所以 JDK 8 引入了红黑树。但树节点占用空间约为链表节点的两倍，不能一冲突就树化：\n\n- `TREEIFY_THRESHOLD = 8`：在负载因子 0.75 下，桶中元素数达到 8 的概率极低（泊松分布下约千万分之一），正常情况几乎不会树化；\n- `MIN_TREEIFY_CAPACITY = 64`：即使链表长度到了 8，如果数组容量还不到 64，会先扩容而不是树化——因为冲突多半是容量太小导致的；\n- `UNTREEIFY_THRESHOLD = 6`：删除节点后树节点数降到 6 才退化成链表，8 和 6 之间留出缓冲区，避免在临界值附近反复翻转。\n\n另外，JDK 8 的树化还有防 HashDoS 的考虑：构造大量同桶 key 时，红黑树可以把 O(n) 的查找拉回 O(log n)。当 key 不可比较（没有实现 Comparable）时，TreeNode 会用 `System.identityHashCode` 来辅助比较。"
+        },
+        {
+          "title": "JDK 7 与 JDK 8 的区别（也是并发不安全的故事）",
+          "body": "1. **数据结构**：JDK 7 只有数组 + 链表；JDK 8 增加红黑树。\n2. **哈希扰动**：JDK 7 做 4 次移位异或，JDK 8 简化为 1 次 `h ^ (h >>> 16)`。\n3. **插入方式**：JDK 7 头插法（新节点放链头），JDK 8 尾插法。\n4. **扩容时**：JDK 7 需要重新计算每个节点的索引（`indexFor`）；JDK 8 用 `hash & oldCap` 拆分链表，且保持相对顺序。\n5. **并发风险**：JDK 7 多线程同时扩容时头插法可能把链表接成环，之后 `get` 死循环、CPU 打满；JDK 8 用尾插解决了成环问题，但仍然可能丢数据、size 不准，所以都不是线程安全的。并发场景用 `ConcurrentHashMap`（JDK 8 用 CAS + synchronized 锁单个桶头节点，扩容时可多线程协助迁移）。"
+        }
+      ],
+      "points": [
+        "定位 = 扰动函数 `h ^ (h >>> 16)` + `(n - 1) & hash`，所以容量必须是 2 的幂。",
+        "冲突时用 hash 与 equals 定位节点；JDK 8 尾插，JDK 7 头插。",
+        "负载因子 0.75 是空间与冲突的权衡，超过阈值（容量 × 0.75）触发 2 倍扩容。",
+        "扩容后节点只有两种去向：`hash & oldCap == 0` 留原位，否则移到 `i + oldCap`。",
+        "链表长度 ≥ 8 且容量 ≥ 64 才树化；树节点数降到 6 才退化回链表。",
+        "HashMap 无序、非线程安全；需要顺序用 LinkedHashMap，需要排序用 TreeMap，并发用 ConcurrentHashMap。"
+      ],
+      "code": "final V putVal(int hash, K key, V value, boolean onlyIfAbsent, boolean evict) {\n    Node<K,V>[] tab; Node<K,V> p; int n, i;\n    if ((tab = table) == null || (n = tab.length) == 0)\n        n = (tab = resize()).length;               // 首次 put 才初始化数组\n    if ((p = tab[i = (n - 1) & hash]) == null)\n        tab[i] = newNode(hash, key, value, null);   // 桶为空，直接放入\n    else {\n        Node<K,V> e; K k;\n        if (p.hash == hash && ((k = p.key) == key || (key != null && key.equals(k))))\n            e = p;                                 // 头节点即相同 key\n        else if (p instanceof TreeNode)\n            e = ((TreeNode<K,V>) p).putTreeVal(this, tab, hash, key, value);\n        else {\n            for (int binCount = 0; ; ++binCount) {\n                if ((e = p.next) == null) {        // 走到链尾，尾插\n                    p.next = newNode(hash, key, value, null);\n                    if (binCount >= TREEIFY_THRESHOLD - 1)\n                        treeifyBin(tab, hash);     // 链表过长：树化或扩容\n                    break;\n                }\n                if (e.hash == hash && ((k = e.key) == key || (key != null && key.equals(k))))\n                    break;\n                p = e;\n            }\n        }\n        if (e != null) { /* 已有 key：onlyIfAbsent 为 false 时覆盖 value */ }\n    }\n    if (++size > threshold)\n        resize();                                  // 先插入，再判断扩容\n    return null;\n}",
+      "pitfalls": [
+        "把可变对象作为 key：字段修改后 hashCode 变化，get 时定位到错误的桶，等于“存进去就丢了”。",
+        "以为 JDK 8 也是先扩容再插入：JDK 8 是先插入再判断 `++size > threshold`；本项目手写演示为了展示清晰先扩容再插入，二者最终容量一致。",
+        "认为 JDK 8 改成尾插法后就线程安全了：并发 put 仍会丢失数据或 size 不准；JDK 7 头插法在并发扩容时还可能形成环形链表导致 get 死循环。",
+        "`new HashMap<>(10)` 被当成容量 10：实际会被调整为 16（阈值 12）。要装 100 个元素不扩容，应按 100 / 0.75 ≈ 134 再取 2 的幂，即 256。",
+        "依赖 HashMap 的遍历顺序：它不保证顺序，扩容后顺序还可能改变；需要插入顺序用 LinkedHashMap，需要按 key 排序用 TreeMap。",
+        "用 `containsKey` 判断后再 `put` 做“取不到才写入”：两步不是原子的，单线程也没必要；用 `computeIfAbsent` / `putIfAbsent`。"
+      ],
+      "interview": [
+        {
+          "q": "HashMap 的容量为什么必须是 2 的幂？传入 10 会怎样？",
+          "a": "容量是 2 的幂时 `(n - 1) & hash` 才等价于 `hash % n`，且能利用扰动后的低位均匀分布，位运算也比取模快。传入 10 时 `tableSizeFor` 会向上取整到 16，第一次 put 后阈值为 12。"
+        },
+        {
+          "q": "扩容后为什么不需要重新计算 hashCode？",
+          "a": "容量翻倍后，`(2n - 1) & hash` 相比原来只多比较了 `oldCap` 那一位：该位为 0 就留在原下标，为 1 就移到 `i + oldCap`。JDK 8 据此把桶内链表拆成 lo / hi 两条链，避免重新取模，且保持节点相对顺序。"
+        },
+        {
+          "q": "JDK 7 和 JDK 8 的 HashMap 有哪些区别？",
+          "a": "① 结构：JDK 8 增加红黑树；② 扰动：JDK 7 四次移位异或，JDK 8 只做一次 `h ^ (h >>> 16)`；③ 插入：JDK 7 头插，JDK 8 尾插；④ 扩容：JDK 7 重新计算下标，JDK 8 用 `hash & oldCap` 拆分并保持顺序；⑤ JDK 7 并发扩容可能成环导致 get 死循环，JDK 8 修复了成环但仍不是线程安全的。"
+        },
+        {
+          "q": "JDK 8 为什么引入红黑树？阈值为什么是 8 和 6？",
+          "a": "冲突严重时链表查询是 O(n)，红黑树降到 O(log n) 并缓解哈希碰撞攻击。阈值 8 是因为负载因子 0.75 下链表长度到 8 的概率极小（泊松分布约千万分之一），而树节点空间约是链表的两倍，没必要过早树化；退化阈值 6 与 8 之间留缓冲区，避免在临界点反复树化/退化。"
+        },
+        {
+          "q": "为什么负载因子默认是 0.75？",
+          "a": "空间与时间的折中：负载因子越大，数组利用率越高但冲突越多、查找变慢；越小冲突少但要不断扩容、空间浪费。0.75 在常见实现中兼顾了空间开销和冲突概率，并且 `threshold = capacity * 0.75` 容易计算。空间紧张时可调大，但会以查找性能为代价。"
+        },
+        {
+          "q": "ConcurrentHashMap 在 JDK 8 中是如何保证线程安全的？",
+          "a": "JDK 8 放弃分段锁，改为数组 + 链表 + 红黑树：写操作先用 CAS 尝试把节点放入空桶，桶非空时用 `synchronized` 锁住桶的头节点，只影响该桶；读操作不加锁，依赖 volatile 的 Node.val 与 table 保证可见性；size 用 LongAdder 风格的分段计数器；扩容时多个线程可协助迁移。"
+        },
+        {
+          "q": "为什么说并发下 HashMap 不安全？",
+          "a": "JDK 7 头插法在并发扩容时可能让节点互相指向形成环形链表，后续 get 会死循环打满 CPU；JDK 8 改成尾插不会再成环，但并发 put 同一桶仍可能互相覆盖、size 计数不准。用 ConcurrentHashMap 或外部加锁。"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "初始容量 16、负载因子 0.75，最多存多少个元素就会触发扩容？",
+          "options": [
+            "放入第 13 个元素时触发扩容",
+            "放入第 16 个之后",
+            "放入第 10 个之后",
+            "永远不会扩容"
+          ],
+          "answer": 0,
+          "explain": "阈值 threshold = 16 × 0.75 = 12。JDK 8 是先插入再判断 `++size > threshold`，所以插入第 13 个元素后 size 变为 13 > 12，触发扩容到 32。"
+        },
+        {
+          "q": "两个 key 的 hashCode 不同，但 `hash & (n - 1)` 相同，HashMap 怎么处理？",
+          "options": [
+            "覆盖旧值",
+            "报错",
+            "放在同一个桶里，用 equals 继续比较",
+            "自动重新哈希"
+          ],
+          "answer": 2,
+          "explain": "落到同一个桶说明发生哈希冲突，桶内用 hash 和 equals 比较 key：相等就覆盖，不等就追加到链表后面（或插入红黑树）。"
+        },
+        {
+          "q": "`new HashMap<>(10)` 创建后，第一次 put 完成时数组容量是多少？",
+          "options": [
+            "8",
+            "10",
+            "16",
+            "32"
+          ],
+          "answer": 2,
+          "explain": "构造方法里的 `tableSizeFor(10)` 会把阈值设为不小于 10 的最小 2 的幂，即 16；第一次 put 时按阈值初始化数组，容量为 16，实际阈值随后变为 16 × 0.75 = 12。"
+        }
+      ]
+    },
+    "counter": {
+      "id": "counter",
+      "title": "竞态、synchronized 与 CAS",
+      "tagline": "8 个线程各加 5 万次，为什么结果少了",
+      "phase": "阶段二 · 核心内功",
+      "tags": [
+        "并发编程",
+        "JMM"
+      ],
+      "demoKey": "counter",
+      "demoTitle": "实时演示：三种写法跑真实多线程对比",
+      "project": "对应演示：ConcurrencyDemoController",
+      "concept": "`count++` 看起来是一行，实际对应三步动作：**读取共享变量 → 加一 → 写回主内存**。当两个线程同时读到相同的旧值，各自加一后写回，后写的会覆盖先写的，这就是**竞态条件（Race Condition）**导致的**丢失更新**。\n\n并发正确性依赖 JMM 的三条性质：**原子性**（操作不可分割）、**可见性**（一个线程的修改其他线程能看到）、**有序性**（指令不会被随意重排到跨线程可见的位置）。\n\n三种常见写法对比：\n\n- **`synchronized` / `ReentrantLock`**：悲观锁，同一时刻只有一个线程进入临界区，同时保证原子性、可见性和有序性；拿不到锁的线程会阻塞或自旋。\n- **`AtomicInteger`**：基于 **CAS（Compare-And-Swap）** 的无锁乐观策略，循环执行“读期望值 → `compareAndSet(期望, 新值)`”，失败就重试；底层是 CPU 的 `cmpxchg` 指令配合 `volatile` 保证可见性。\n- **`volatile`**：只保证可见性和有序性（禁止指令重排），**不保证** `count++` 的原子性，所以单独用它修饰 int 仍然会丢更新。\n\nCAS 不是万能的：高竞争下大量线程自旋空转会浪费 CPU；还存在 ABA 问题（可用 `AtomicStampedReference` 带版本号解决）和只能保证单个变量原子性的限制。JDK 8 引入的 `LongAdder` 用分段累加（Cell 数组）分散热点，适合高并发统计，读取时再求和。\n\n演示里三种写法都在真实多线程下运行，期望值 = 线程数 × 每线程自增次数，对比实际值与丢失数。\n\n最后划一下重点：栈上的局部变量、方法参数天然线程私有，真正需要关注的是**共享可变状态**——静态变量、单例对象字段、缓存、共享集合。识别竞态先找“读-改-写”和“检查再执行”这两类复合操作；如果能用不可变对象、无共享设计或线程封闭来消除共享，通常比事后加锁更根本。",
+      "deep": [
+        {
+          "title": "从字节码看 i++ 为什么不是原子的",
+          "body": "对共享字段 `static int count` 执行 `count++`，字节码大致是：\n\n```text\ngetstatic  count   // ① 读\ndup\niconst_1\niadd               // ② 加一\nputstatic  count   // ③ 写\n```\n\n三条指令之间都可能被其他线程插入执行。两个线程交错的一种时序：\n\n| 时刻 | 线程 A | 线程 B | 内存中的 count |\n|---|---|---|---|\n| t1 | 读到 5 | | 5 |\n| t2 | | 读到 5 | 5 |\n| t3 | 写回 6 | | 6 |\n| t4 | | 写回 6 | 6 |\n\n两次自增只生效了一次。注意：方法内的局部变量 `int i; i++` 是线程私有的（在栈帧的局部变量表里），不存在这个问题；只有**共享的可变状态**才需要同步。"
+        },
+        {
+          "title": "JMM 与 happens-before：volatile 到底保证了什么",
+          "body": "Java 内存模型（JMM）没有规定共享变量一定在主内存里，而是用 **happens-before** 规则描述可见性：如果操作 A happens-before 操作 B，那么 A 的结果对 B 可见。主要规则有：\n\n- **程序次序**：同一线程内，前面的操作先于后面的操作；\n- **监视器锁**：对同一把锁的解锁先于后续的加锁；\n- **volatile 变量**：对 volatile 的写先于后续对它的读；\n- **线程启动 / 终止**：`Thread.start()` 先于线程内操作，线程内操作先于 `join()` 返回；\n- **传递性**：A→B、B→C 则 A→C。\n\n`volatile` 提供可见性（写立刻刷新到主内存、读强制从主内存加载，并插入内存屏障禁止重排），但**不保证复合操作的原子性**：`count++` 的读、改、写之间仍可被插队。它真正适合的场景是“状态标志位”和双重检查锁单例：\n\n```java\nprivate static volatile Singleton instance;\n\npublic static Singleton getInstance() {\n    if (instance == null) {\n        synchronized (Singleton.class) {\n            if (instance == null) {\n                instance = new Singleton();   // 必须 volatile 禁止 1、3 重排\n            }\n        }\n    }\n    return instance;\n}\n```\n\n`new` 对象分为分配内存、初始化、把引用赋给变量三步，若初始化与赋值重排，其他线程可能拿到“非 null 但还没初始化完”的对象。"
+        },
+        {
+          "title": "synchronized 的锁升级与 CAS 的 ABA",
+          "body": "**synchronized 锁升级**：JDK 6 起 HotSpot 对锁做了优化。无竞争时使用**偏向锁**（Mark Word 记录线程 ID，同一线程重入几乎零开销；JDK 15 起被废弃、JDK 18 移除），出现第二个线程竞争时升级为**轻量级锁**（栈帧里建锁记录，CAS 自旋抢占），自旋失败或竞争激烈时膨胀为**重量级锁**（依赖操作系统互斥量，未获锁的线程阻塞挂起）。此外 JIT 还会做锁消除、锁粗化。\n\n**CAS 的 ABA 问题**：线程 1 读到值 A，准备改 C 之前，线程 2 把 A 改成 B 又改回 A；线程 1 的 CAS 看到仍是 A 就成功了，却不知道中间发生过变化。对单纯的计数器无影响，但对“别人改过就不能改”的场景（如无锁栈）会有问题，解决办法是加版本号 `AtomicStampedReference`，或 JDK 9+ 的 `VarHandle`。\n\n**高竞争优化**：`AtomicLong` 所有线程竞争同一个变量，CPU 缓存一致性流量大；`LongAdder` 把值分散到多个 Cell，每个线程按 probe 值落到不同 Cell 累加，`sum()` 时再汇总，吞吐更高但 `sum()` 不是强一致快照。"
+        }
+      ],
+      "points": [
+        "`i++` 非原子（读-改-写），竞态导致丢失更新，结果小于期望值。",
+        "synchronized 保证原子性与可见性，竞争激烈时线程阻塞、涉及上下文切换。",
+        "AtomicXXX 基于 CAS 自旋，低竞争性能好，高竞争空转多。",
+        "volatile 只解决可见性、有序性，不解决 `count++` 的原子性。",
+        "CAS 有 ABA、自旋开销、只能保证单个变量三个局限。",
+        "高并发累加场景可用 LongAdder（分段热点），强一致原子更新仍用 AtomicXXX。"
+      ],
+      "code": "// 1. 无锁：i++ 会丢更新\ncount++;\n\n// 2. synchronized：互斥进入临界区\nsynchronized (lock) {\n    count++;\n}\n\n// 3. AtomicInteger：CAS 自旋（JDK 源码思路）\npublic final int incrementAndGet() {\n    return unsafe.getAndAddInt(this, valueOffset, 1) + 1;\n    // 内部等价于：\n    // do { v = getIntVolatile(this, valueOffset); }\n    // while (!compareAndSwapInt(this, valueOffset, v, v + 1));\n}\n\n// 4. 高并发统计：LongAdder 分段累加\nLongAdder adder = new LongAdder();\nadder.increment();\nlong total = adder.sum();",
+      "pitfalls": [
+        "用 `volatile` 修饰计数器并执行 `count++`：可见性有了，原子性没有，并发下仍会丢更新。",
+        "锁对象用错：每个线程各自 `new Object()` 等于没锁；锁 `Integer` / `String` 字面量可能因缓存或常量池被其他代码共享；建议用 `private static final Object LOCK = new Object()`。",
+        "把多个需要原子性的操作拆开：`if (atomic.get() < 10) atomic.incrementAndGet();` 整体仍不是原子的，要用 `updateAndGet` 或加锁。",
+        "静态方法上的 `synchronized` 锁的是 `Class` 对象，实例方法锁的是 `this`，两者并不互斥。",
+        "以为 Atomic 类永远比锁快：低竞争下确实快，高竞争下 CAS 自旋空转可能比锁更慢，热点累加考虑 LongAdder。",
+        "在 `synchronized` 块里做 RPC、IO 等耗时操作：锁持有时间过长会显著降低吞吐。"
+      ],
+      "interview": [
+        {
+          "q": "synchronized 和 ReentrantLock 有什么区别？",
+          "a": "synchronized 是 JVM 层面的隐式锁，自动释放，支持锁升级、可重入、非公平；ReentrantLock 是 API 层面的显式锁，需要手动 `unlock()`（必须放 finally），额外支持可中断获取、超时获取 `tryLock(timeout)`、公平锁、多个 Condition 条件队列，以及可查询锁状态。简单场景用 synchronized 足够，需要高级特性用 ReentrantLock。"
+        },
+        {
+          "q": "CAS 有什么缺点？",
+          "a": "① ABA 问题（可用 `AtomicStampedReference` 带版本号解决）；② 高并发下自旋长时间失败，白白消耗 CPU；③ 只能保证一个变量的原子性，多个变量需要 `AtomicReference` 封装成不可变对象或加锁。"
+        },
+        {
+          "q": "volatile 的作用是什么？哪些场景适用？",
+          "a": "保证可见性和有序性（禁止指令重排），不保证原子性。适用场景：状态标志位（如 `while (!running)`）、双重检查锁单例中修饰实例、发布不可变对象。不适用于需要“读-改-写”复合操作的计数。"
+        },
+        {
+          "q": "为什么双重检查锁单例（DCL）里的 instance 必须加 volatile？",
+          "a": "`instance = new Singleton()` 分为分配内存、初始化对象、把引用赋给 instance 三步，编译器和 CPU 可能把第 3 步和第 2 步重排。若没有 volatile，另一线程可能在初始化完成前看到非 null 的 instance，直接使用一个未初始化完的对象。volatile 禁止该重排并保证可见性。"
+        },
+        {
+          "q": "synchronized 的锁升级过程是怎样的？",
+          "a": "JDK 6 之后：偏向锁（只有一个线程反复进入时，把线程 ID 记在对象头 Mark Word 里，几乎无开销）→ 轻量级锁（有第二个线程竞争、但竞争不激烈时，在栈帧建锁记录并 CAS 自旋抢占）→ 重量级锁（自旋失败或竞争激烈时，依赖操作系统互斥量阻塞线程）。锁只能升级不能降级；偏向锁在 JDK 15 被废弃、JDK 18 移除。"
+        },
+        {
+          "q": "什么是 happens-before？能举几个例子吗？",
+          "a": "JMM 定义的跨线程可见性偏序关系：A happens-before B 意味着 A 的执行结果对 B 可见。常见规则：程序次序、监视器锁（解锁先于加锁）、volatile 写先于读、Thread.start 先于线程内操作、线程内操作先于 join 返回、中断先于被中断线程检测到中断、以及传递性。我们写同步代码时依赖这些规则推断哪些变量不需要额外同步。"
+        },
+        {
+          "q": "AtomicLong 和 LongAdder 有什么区别？",
+          "a": "AtomicLong 所有线程 CAS 竞争同一个 value，高并发时频繁 CAS 失败自旋；LongAdder 把值分散到 Cell 数组，线程按 probe 落到不同 Cell 累加，竞争激烈时还能扩容 Cell，`sum()` 读取时再合并，适合高并发计数。但 LongAdder 的 `sum()` 不是强一致的原子快照，且需要额外内存，低竞争下优势不明显。"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "用 volatile 修饰 int count，多线程执行 count++，能保证最终结果正确吗？",
+          "options": [
+            "能，volatile 保证原子性",
+            "不能，volatile 不保证 count++ 的原子性",
+            "能，只要线程数少于 4 个",
+            "不能，因为 volatile 会禁用缓存"
+          ],
+          "answer": 1,
+          "explain": "volatile 只保证每次读取都从主内存拿最新值、写入立即刷回主内存，但“读-改-写”之间仍可能被其他线程插入，所以存在丢失更新。"
+        },
+        {
+          "q": "以下哪种方式不能解决 count++ 的竞态？",
+          "options": [
+            "synchronized 代码块",
+            "AtomicInteger.incrementAndGet()",
+            "ReentrantLock 加锁",
+            "只把 count 改成 volatile"
+          ],
+          "answer": 3,
+          "explain": "volatile 不保证复合操作的原子性。其余三种都能保证同一时刻只有一个线程完成读改写。"
+        },
+        {
+          "q": "双重检查锁单例中，instance 声明为 volatile 的直接目的是什么？",
+          "options": [
+            "让 getInstance 方法变成线程安全",
+            "禁止 new 对象时“初始化”与“引用赋值”重排，防止其他线程看到未初始化完成的对象",
+            "提高读性能",
+            "保证同一线程可重入"
+          ],
+          "answer": 1,
+          "explain": "new 包含分配内存、初始化、赋值三步，重排会让另一线程看到非 null 但未初始化完成的对象；volatile 禁止这种重排并保证可见性。方法本身的互斥由 synchronized 块保证。"
+        }
+      ]
+    },
+    "threadpool": {
+      "id": "threadpool",
+      "title": "线程池：七个参数与任务调度",
+      "tagline": "核心线程、队列、临时线程、拒绝策略的触发顺序",
+      "phase": "阶段二 · 核心内功",
+      "tags": [
+        "并发编程",
+        "JUC"
+      ],
+      "demoKey": "pool",
+      "demoTitle": "实时演示：手写 MiniThreadPool 实时调度任务",
+      "project": "对应子项目：wheel/MiniThreadPool",
+      "concept": "`ThreadPoolExecutor(corePoolSize, maximumPoolSize, keepAliveTime, unit, workQueue, threadFactory, handler)` 七个参数：核心线程数、最大线程数、非核心线程空闲存活时间与单位、工作队列、线程工厂、拒绝策略。\n\n提交任务（`execute` / `submit`）时的判断顺序是面试高频：\n\n1. 当前线程数 < 核心线程数 → 直接新建核心线程执行任务；\n2. 核心线程都忙 → 尝试把任务放进**工作队列**；\n3. 队列也满了 → 线程数 < 最大线程数就新建**非核心线程**，空闲超过 keepAliveTime 后回收；\n4. 队列满且线程数已达最大 → 执行**拒绝策略**。\n\n四种内置拒绝策略：`AbortPolicy`（抛 RejectedExecutionException，默认）、`CallerRunsPolicy`（调用方线程自己执行，形成反压）、`DiscardPolicy`（静默丢弃新任务）、`DiscardOldestPolicy`（丢弃队列最老的任务再重试）。\n\n**为什么不是先扩线程而是先入队？** 线程创建和上下文切换代价高，设计假设是先用队列缓冲削峰，只有队列也满时才扩临时线程；这也提醒我们不要用无界队列，否则最大线程数永远用不上，任务无限堆积可能 OOM。\n\n线程池内部用一个 `AtomicInteger ctl` 同时保存状态和线程数：高 3 位表示生命周期状态（RUNNING、SHUTDOWN、STOP、TIDYING、TERMINATED），低 29 位记录 worker 数量。`shutdown()` 是温和关闭（不接新任务、执行完队列），`shutdownNow()` 是粗暴关闭（中断正在执行的线程、返回未执行队列）。`submit` 提交的任务若抛异常会封装在 `Future` 里，不调用 `get()` 就看不到异常；`execute` 的异常会让 worker 线程退出并被替换。\n\n参数经验值：CPU 密集型约 core = 核数 + 1；IO 密集型可更大，公式约 核数 × (1 + 等待时间 / 计算时间)，最终以压测和监控（队列长度、活跃线程数、任务完成数）为准。",
+      "deep": [
+        {
+          "title": "源码视角：execute 的三段判断",
+          "body": "`ThreadPoolExecutor.execute(command)` 的主干非常短：\n\n1. 如果 `workerCount < corePoolSize`，调用 `addWorker(command, true)` 新建核心线程执行；\n2. 否则尝试 `workQueue.offer(command)` 入队；入队成功后**再做一次检查**：线程池已不是 RUNNING 就移除任务并拒绝；当前没有 worker（例如核心线程数为 0）就补建一个非核心线程；\n3. 入队失败（队列满）→ `addWorker(command, false)` 新建非核心线程；如果失败（已达最大线程数或线程池关闭）→ 执行拒绝策略。\n\nworker 线程由 `Worker` 包装（继承 AQS），启动后循环调用 `getTask()` 取任务：允许核心线程超时或线程数大于 core 时用 `poll(keepAlive)` 带超时等待，否则用 `take()` 阻塞。`runWorker` 在任务执行前后分别回调 `beforeExecute` / `afterExecute`，任务抛出的异常最终会让该 worker 退出并从 workers 集合移除，然后按需补充新 worker。"
+        },
+        {
+          "title": "工作队列怎么选，Executors 工厂的坑在哪",
+          "body": "常见队列：\n\n- `ArrayBlockingQueue`：有界数组队列，最推荐，能明确容量形成背压；\n- `LinkedBlockingQueue`：默认容量 `Integer.MAX_VALUE`（近似无界），`Executors.newFixedThreadPool` 就用它，任务会无限堆积；\n- `SynchronousQueue`：容量为 0，不缓存任务，必须有空闲线程接任务，否则立刻扩线程或拒绝，`newCachedThreadPool` 用它且最大线程数是 `Integer.MAX_VALUE`，高并发下可能创建海量线程；\n- `PriorityBlockingQueue`：按优先级出队，无界；\n- `DelayedWorkQueue`：延迟队列，用于 `ScheduledThreadPoolExecutor`。\n\n阿里巴巴 Java 开发手册禁止用 `Executors` 创建线程池，原因就是固定/单线程池用无界队列可能 OOM、缓存线程池可能无限创建线程。正确做法是手动 `new ThreadPoolExecutor(...)`，指定有界队列、有意义的线程名（方便排查日志）和明确的拒绝策略。"
+        },
+        {
+          "title": "参数怎么估、怎么监控、怎么优雅关闭",
+          "body": "**CPU 密集型**：线程数 ≈ 核数 + 1（多一个线程在偶尔缺页时顶上）；**IO 密集型**：线程数 ≈ 核数 × (1 + 等待时间 / 计算时间)，因为线程大部分时间在等 IO。也可以从利特尔法则估算并发线程数 = QPS × 平均耗时（秒），再结合队列容量一起定。实际数值一定以压测为准。\n\n**监控**：`getActiveCount()` 活跃线程数、`getQueue().size()` 队列堆积、`getCompletedTaskCount()` 完成数、`getLargestPoolSize()` 历史最大池大小；接入 Micrometer 后可在 Prometheus / Grafana 看板观察线程池饱和度。\n\n**隔离与关闭**：核心业务与边缘业务用不同线程池，避免互相拖垮；不要在同一个池里提交等待该池其他任务的父子任务（容易线程饥饿死锁）；关闭时先 `shutdown()`，再 `awaitTermination(timeout)`，超时未结束再 `shutdownNow()`。另外线程池线程会被复用，ThreadLocal 用完必须 `remove()`，否则既可能内存泄漏，也可能把上一个请求的值串给下一个请求。"
+        }
+      ],
+      "points": [
+        "执行顺序：核心线程 → 工作队列 → 非核心线程 → 拒绝策略（不是先扩线程）。",
+        "无界队列会让 maximumPoolSize 形同虚设，任务堆积可能撑爆内存。",
+        "空闲回收只针对非核心线程，核心线程默认常驻；allowCoreThreadTimeOut(true) 可改变。",
+        "submit 的异常封装在 Future 中，需要 get() 才抛出；execute 会抛给 UncaughtExceptionHandler。",
+        "经验值：CPU 密集 core ≈ 核数 + 1；IO 密集用 核数 × (1 + 等待/计算) 估，再压测校准。",
+        "线程池要监控（队列、活跃线程数）并优雅关闭；池内 ThreadLocal 必须清理。"
+      ],
+      "code": "ThreadPoolExecutor pool = new ThreadPoolExecutor(\n        4,                                  // corePoolSize\n        8,                                  // maximumPoolSize\n        60L, TimeUnit.SECONDS,              // 非核心线程空闲存活时间\n        new ArrayBlockingQueue<>(100),      // 有界队列，形成背压\n        new ThreadFactory() {               // 有意义的线程名，便于日志排查\n            private final AtomicInteger seq = new AtomicInteger(1);\n            @Override\n            public Thread newThread(Runnable r) {\n                return new Thread(r, \"order-pool-\" + seq.getAndIncrement());\n            }\n        },\n        new ThreadPoolExecutor.CallerRunsPolicy() // 队列满时调用方自己执行，给上游降速\n);\n\n// 优雅关闭\ntry {\n    pool.shutdown();\n    if (!pool.awaitTermination(10, TimeUnit.SECONDS)) {\n        pool.shutdownNow();\n    }\n} catch (InterruptedException e) {\n    pool.shutdownNow();\n    Thread.currentThread().interrupt();\n}",
+      "pitfalls": [
+        "使用 `Executors.newFixedThreadPool` / `newSingleThreadExecutor`：无界 LinkedBlockingQueue 会无限堆积任务直到 OOM；`newCachedThreadPool` 最大线程数接近无限，高并发下线程暴涨。",
+        "提交任务后没有处理 `Future`：`submit` 里的异常被封装进 Future，不调用 `get()` 既看不到异常，也可能永远不知道任务失败；需要结果时务必 `get()` 或加回调，或者直接用 `execute`。",
+        "以为会先扩到最大线程数再排队：实际是先入队，队列满才扩线程；想让池子尽快扩容或缓冲突发，应使用 SynchronousQueue 或小容量队列。",
+        "任务里抛异常以为线程会坏掉：execute 的未捕获异常会终止当前 worker，线程池随后新建线程补充；submit 的异常被 Future 吞掉，线程继续复用。",
+        "在池中提交并等待子任务（如 `future.get()` 的递归拆分）：父子任务共用同一个池时可能所有线程都在等，形成线程饥饿死锁。",
+        "不复位 ThreadLocal：线程复用导致数据串到下一个任务，且强引用 value 无法回收造成内存泄漏。",
+        "`shutdown()` 后不 `awaitTermination` 就直接退出程序或继续用池：可能丢任务或抛出 RejectedExecutionException。"
+      ],
+      "interview": [
+        {
+          "q": "线程池的七个参数是什么？提交任务时怎么走？",
+          "a": "corePoolSize、maximumPoolSize、keepAliveTime、unit、workQueue、threadFactory、handler。流程：运行中的核心线程未满先建核心线程；核心线程满了入队；队列满则扩到最大线程数；线程数达上限且队列满则执行拒绝策略。"
+        },
+        {
+          "q": "为什么线程池不是先创建线程、而是先放队列？",
+          "a": "线程创建与上下文切换开销大。设计假设是：队列能缓冲就先缓冲，避免轻易扩线程；只有在队列也满、压力确实很大时才扩到最大线程数。这也提醒我们不要用无界队列，否则永远不会扩线程，任务会堆积到内存溢出。"
+        },
+        {
+          "q": "线程池有哪几种状态？为什么用 ctl 一个原子变量表示？",
+          "a": "RUNNING、SHUTDOWN（不收新任务、处理完队列）、STOP（不收新任务、中断执行中的任务、放弃队列）、TIDYING、TERMINATED。`ctl` 是 AtomicInteger，高 3 位存状态、低 29 位存 worker 数量：一个 32 位整数就能用一次 CAS 同时完成状态和数量变更，避免两把锁或两个变量不同步。"
+        },
+        {
+          "q": "为什么不推荐用 Executors 创建线程池？",
+          "a": "newFixedThreadPool 和 newSingleThreadExecutor 用无界 LinkedBlockingQueue，任务无限堆积可能 OOM；newCachedThreadPool 和 newScheduledThreadPool 最大线程数可达 Integer.MAX_VALUE，可能创建大量线程；同时 Executors 默认线程名不区分业务，排查问题困难。应手动 new ThreadPoolExecutor，用有界队列、自定义线程工厂和拒绝策略。"
+        },
+        {
+          "q": "线程池里的任务抛出异常会发生什么？",
+          "a": "用 execute 提交：异常由 runWorker 捕获，处理线程的 UncaughtExceptionHandler 后继续抛出，当前 worker 线程退出并被移除，线程池会创建新 worker 补充。用 submit 提交：异常被封装进 FutureTask，线程本身不受影响，只有调用 Future.get() 时才会以 ExecutionException 抛出；如果从不 get，异常就静默丢失。"
+        },
+        {
+          "q": "线程池的参数怎么设置？核心线程会被回收吗？",
+          "a": "CPU 密集型设为核数 + 1；IO 密集型按 核数 × (1 + 等待时间/计算时间) 估算；也可以按 并发 = QPS × RT 估计线程数，并用队列容量兜底，最终压测校准。核心线程默认常驻，调用 allowCoreThreadTimeOut(true) 后空闲也会按 keepAliveTime 回收。"
+        },
+        {
+          "q": "如何优雅关闭线程池？",
+          "a": "先 `shutdown()`（不再接收新任务、继续执行完已有任务），然后 `awaitTermination(timeout)` 等待；超时仍未结束再 `shutdownNow()`（中断执行中的任务并返回未执行队列），并把当前线程的 interrupt 状态补回去。生产环境还可以在关闭前停止上游流量，避免关闭过程中提交被拒绝。"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "core=2, max=4, 队列容量=2，一次性提交 7 个长耗时任务，最终会有几个任务被拒绝？",
+          "options": [
+            "0 个",
+            "1 个",
+            "2 个",
+            "3 个"
+          ],
+          "answer": 1,
+          "explain": "执行顺序：2 个进核心线程 → 2 个入队 → 队列满后 2 个创建非核心线程（共 4 个线程）→ 第 7 个既没有空闲线程、队列也满，触发拒绝策略，被拒绝 1 个。"
+        },
+        {
+          "q": "使用 `Executors.newFixedThreadPool` 的主要风险是？",
+          "options": [
+            "核心线程为 0",
+            "使用无界队列，任务堆积可能导致 OOM",
+            "默认使用 CallerRunsPolicy",
+            "不支持 keepAlive"
+          ],
+          "answer": 1,
+          "explain": "newFixedThreadPool 的队列是 LinkedBlockingQueue（默认无界），maximumPoolSize 等于 corePoolSize，任务会无限堆积，容易 OOM。应手动 new ThreadPoolExecutor 指定有界队列。"
+        },
+        {
+          "q": "关于线程池中的任务抛出未捕获异常，下列说法正确的是？",
+          "options": [
+            "execute 和 submit 都会直接终止整个线程池",
+            "submit 的异常封装在 Future 中，不调用 get() 不会抛出；execute 的异常会让当前 worker 退出并被替换",
+            "线程池会忽略所有异常",
+            "任务抛异常后线程池进入 TERMINATED 状态"
+          ],
+          "answer": 1,
+          "explain": "submit 底层用 FutureTask 包住任务，异常存在 Future 里，只有 get() 才会抛 ExecutionException；execute 的异常交给 UncaughtExceptionHandler 后重新抛出，当前 worker 线程结束，线程池按需创建新 worker 补位。"
+        }
+      ]
+    },
+    "jvm-memory": {
+      "id": "jvm-memory",
+      "title": "JVM 运行时内存与 GC",
+      "tagline": "用真实的 MXBean 观察堆、非堆和线程",
+      "phase": "阶段二 · 核心内功",
+      "tags": [
+        "JVM",
+        "垃圾回收"
+      ],
+      "demoKey": "jvm",
+      "demoTitle": "实时演示：观察当前 JVM 的内存池与 GC",
+      "project": "对应演示：JvmDemoController（MXBean 实时读取）",
+      "concept": "JVM 运行时数据区分为**线程私有**与**线程共享**两类。\n\n**线程私有**：\n\n- **程序计数器**：记录当前线程正在执行的字节码指令地址，执行 native 方法时为空；是唯一不会抛出 OOM 的区域；\n- **虚拟机栈**：每个方法调用对应一个栈帧，保存局部变量表、操作数栈、动态链接和方法返回地址；栈深度超限抛 `StackOverflowError`，栈无法扩展或线程过多时抛 `OutOfMemoryError`；大小由 `-Xss` 控制；\n- **本地方法栈**：为 native 方法服务。\n\n**线程共享**：\n\n- **堆**：对象实例和数组的分配区域，也是 GC 的主战场，`-Xms` / `-Xmx` 控制初始与最大大小；分新生代（Eden + 两个 Survivor，默认 8:1:1）和老年代；\n- **方法区**：JDK 8 起由**元空间（Metaspace）**实现，位于本地内存，保存类元信息、运行时常量池，`-XX:MaxMetaspaceSize` 控制上限。JDK 7 起字符串常量池、JDK 8 起静态变量都已移入堆中；\n- **直接内存**：NIO 的 `DirectByteBuffer` 通过 `Unsafe` 申请，受 `-XX:MaxDirectMemorySize` 限制，不占用堆但占用物理内存。\n\n对象的诞生：类加载检查 → 分配内存（指针碰撞或空闲列表，配合 TLAB 与 CAS）→ 内存空间初始化为零值 → 设置对象头 → 执行构造方法 `<init>`。对象优先在 Eden 分配；Eden 满触发 **Minor GC**，存活对象进入 Survivor 且年龄加一，达到阈值（默认 15）或大对象直接进入老年代；老年代不足则触发 **Full GC**，停顿明显更长。\n\n常见收集器：Serial（单线程）、Parallel（JDK 8 默认，吞吐优先）、CMS（并发标记清除，低延迟但碎片多）、G1（分区回收，可预测停顿，JDK 9+ 默认）、ZGC（超低停顿）。演示区数字全部来自当前 JVM 的 MXBean，点「分配 16MB」「System.gc()」可观察堆和各内存池的实时变化。",
+      "deep": [
+        {
+          "title": "一个对象在内存里长什么样",
+          "body": "HotSpot 中对象由三部分组成（64 位 JVM，默认开启指针压缩）：\n\n- **对象头**：Mark Word（8 字节，存哈希、GC 年龄、锁标志等）+ 类型指针 Klass Pointer（4 字节，指向类元数据；数组对象还多 4 字节长度）；\n- **实例数据**：各字段，按类型对齐排列；\n- **对齐填充**：整体按 8 字节对齐。\n\n所以 `new Object()` 占 16 字节（8 + 4 + 4 填充）。这也解释了为什么“成员变量顺序”有时能省内存：把 `long` / `double` 放前面、`byte` / `boolean` 放后面，减少对齐空隙。\n\nMark Word 在无锁、偏向锁、轻量级锁、重量级锁、GC 标记等状态下会复用同一块空间存不同内容（例如锁标志位、线程 ID、指向锁记录的指针），这正是前面 synchronized 锁升级的底层基础。"
+        },
+        {
+          "title": "五种常见 OOM / 栈溢出场景",
+          "body": "不同区域溢出，报错信息完全不同，排查方向也不同：\n\n| 错误 | 发生区域 | 常见原因 |\n|---|---|---|\n| `Java heap space` | 堆 | 对象过多或内存泄漏：大集合、缓存无淘汰、一次查太多数据 |\n| `GC overhead limit exceeded` | 堆 | GC 占用大量时间却回收不了多少内存（98% 时间、不足 2% 回收） |\n| `Metaspace` | 元空间 | 动态生成大量类：CGLIB 代理、反射、脚本引擎、频繁热部署 |\n| `Direct buffer memory` | 直接内存 | NIO / Netty 申请的堆外内存未释放，或 `-XX:MaxDirectMemorySize` 太小 |\n| `unable to create native thread` | 操作系统线程 | 线程数过多超出系统限制，或 `-Xss` 过大、容器内存受限 |\n| `StackOverflowError` | 虚拟机栈 | 无限递归、栈帧过大（注意它是 Error，但不是 OOM） |\n\n线上排查三步：**留现场**（`-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=...` 自动 dump，配合 `-XX:+PrintGCDetails` / `-Xlog:gc*` 看 GC 日志）→ **看趋势**（`jstat -gcutil`、`jmap -histo:live`、Arthas `dashboard` / `heapdump`）→ **瓦解释义**（MAT 的 Leak Suspects 报告、Dominator Tree 找支配对象、沿着 GC Roots 引用链定位代码）。"
+        },
+        {
+          "title": "GC 怎么判断对象该回收：可达性分析与引用类型",
+          "body": "引用计数法无法解决对象循环引用（A 引用 B，B 引用 A，但外部已无人使用），所以 HotSpot 使用**可达性分析**：从一组 **GC Roots** 出发向下搜索，搜不到的对象即为可回收。GC Roots 包括：虚拟机栈局部变量引用的对象、方法区中静态属性引用的对象、常量引用的对象、本地方法栈 JNI 引用的对象、同步锁 monitor 持有的对象、JVM 内部引用（Class 对象、常驻异常等）。\n\n四种引用强度不同：\n\n- **强引用**：`new` 出来的普通引用，只要可达就绝不回收，内存不足时抛 OOM；\n- **软引用** `SoftReference`：内存不足时才回收，适合做缓存；\n- **弱引用** `WeakReference`：下一次 GC 就被回收，`ThreadLocalMap` 的 key、`WeakHashMap` 的 key 都用它——如果 ThreadLocal 对象没有强引用，key 会被回收，但 value 仍是强引用，所以 ThreadLocal 用完仍必须 `remove()`；\n- **虚引用** `PhantomReference`：无法通过它访问对象，用于回收时的通知（如 `DirectByteBuffer` 的 Cleaner）。\n\n`finalize()` 已被标记废弃：执行时机不确定、可能让对象复活，不应依赖它释放资源，请用 `try-with-resources` 或 `Cleaner`。"
+        },
+        {
+          "title": "收集器与调优：从 Parallel 到 G1",
+          "body": "基础算法：标记-清除（有内存碎片）、复制（新生代用，空间换效率）、标记-整理（老年代用，无碎片但需移动对象）、分代收集（按对象存活周期分区采用不同算法）。\n\n常见收集器：\n\n- **Serial / Serial Old**：单线程 STW，客户端模式或小堆；\n- **ParNew / Parallel Scavenge / Parallel Old**：多线程新生代/老年代，Parallel 系列关注吞吐量，是 JDK 8 默认；\n- **CMS**：并发标记清除，追求低停顿，但会产生浮动垃圾与碎片，可能出现 Concurrent Mode Failure 退化为 Serial Old；\n- **G1**：把堆划分为大小相等的 Region，按回收价值优先收集，可设置目标停顿时间 `-XX:MaxGCPauseMillis`，JDK 9 起默认；\n- **ZGC / Shenandoah**：并发整理、停顿降到毫秒级，适合大堆低延迟。\n\n调优原则：先监控再调参；`-Xms` 与 `-Xmx` 设为相同避免堆动态伸缩；新生代不要过小（否则对象过早晋升老年代引发 Full GC）；关注 Full GC 的频率与耗时，而不是只盯 GC 次数。"
+        }
+      ],
+      "points": [
+        "线程私有：程序计数器、虚拟机栈、本地方法栈；线程共享：堆、方法区（元空间）。",
+        "JDK 8 起永久代被元空间取代，元空间使用本地内存，受 MaxMetaspaceSize 限制而非 -Xmx。",
+        "JDK 7 起字符串常量池、JDK 8 起静态变量在堆中，不在元空间。",
+        "Minor GC 回收新生代，Full GC 回收整个堆与方法区，停顿更长。",
+        "StackOverflowError 发生在虚拟机栈；OOM 可能来自堆、元空间、直接内存或线程创建失败。",
+        "GC 通过可达性分析判断对象存活；强、软、弱、虚四种引用回收时机不同。",
+        "排查内存问题：先保留现场（HeapDump + GC 日志），再用 jstat / jmap / Arthas / MAT 定位引用链。"
+      ],
+      "code": "// 演示中读取 JVM 真实数据的核心 API（MXBean）\nMemoryMXBean memory = ManagementFactory.getMemoryMXBean();\nMemoryUsage heap = memory.getHeapMemoryUsage();\nSystem.out.println(\"heap used=\" + heap.getUsed() + \" max=\" + heap.getMax());\n\nfor (MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {\n    MemoryUsage u = pool.getUsage();\n    System.out.println(pool.getName() + \" used=\" + u.getUsed());\n}\n\nfor (GarbageCollectorMXBean gc : ManagementFactory.getGarbageCollectorMXBeans()) {\n    System.out.println(gc.getName() + \" count=\" + gc.getCollectionCount()\n            + \" timeMs=\" + gc.getCollectionTime());\n}\n\n// 线上常用启动参数\n// -Xms2g -Xmx2g -Xss512k\n// -XX:MaxMetaspaceSize=256m -XX:MaxDirectMemorySize=256m\n// -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/logs/heapdump.hprof\n// JDK 8: -XX:+PrintGCDetails -XX:+PrintGCDateStamps -Xloggc:/logs/gc.log",
+      "pitfalls": [
+        "把所有溢出都叫“堆溢出”：栈溢出是 `StackOverflowError`，线程数过多是 `unable to create native thread`，Netty 这类堆外内存问题报 `Direct buffer memory`，类加载过多报 `Metaspace`。",
+        "认为元空间也在堆里：元空间使用本地内存，`-Xmx` 管不到它，要限制需设置 `-XX:MaxMetaspaceSize`；同样直接内存要设 `-XX:MaxDirectMemorySize`。",
+        "以为 `System.gc()` 会立刻回收：它只是建议 JVM 执行 Full GC，不保证执行；线上常配置 `-XX:+DisableExplicitGC` 防止误调用（但需注意 NIO 堆外内存回收也依赖 GC）。",
+        "把字符串常量池或静态变量归到元空间：JDK 7 起字符串常量池在堆，JDK 8 起静态变量在堆。",
+        "以为 `obj = null` 就一定立刻释放对象：只要局部变量表还持有引用（比如还在作用域内、或者被其他对象引用），对象就仍然可达。",
+        "依赖 `finalize()` 释放资源：执行时机不确定、可能导致对象复活和 GC 变慢；应使用 try-with-resources 或 Cleaner。",
+        "`-Xms` 设得很小而 `-Xmx` 很大：堆频繁动态扩缩容带来额外停顿，生产建议二者设成相同值。"
+      ],
+      "interview": [
+        {
+          "q": "什么情况下会触发 Full GC？",
+          "a": "① 老年代空间不足；② 方法区 / 元空间不足；③ 显式调用 `System.gc()`（建议但不保证）；④ Minor GC 前存活对象放不下老年代（空间分配担保失败）；⑤ Minor GC 后 Survivor 放不下，部分对象直接晋升老年代；⑥ CMS 并发清理时老年代又被填满（Concurrent Mode Failure）。"
+        },
+        {
+          "q": "怎么排查线上 OOM 或内存泄漏？",
+          "a": "① 启动参数加 `-XX:+HeapDumpOnOutOfMemoryError` 保留堆转储，配合 GC 日志；② 用 `jstat -gcutil` 看各代使用率与 Full GC 频率，`jmap -histo:live` 看对象分布；③ 用 MAT 分析支配树 / Leak Suspects，沿 GC Roots 找到大对象引用链；④ 用 Arthas 的 `dashboard`、`heapdump`、`vmtool` 在线诊断；⑤ 常见根因：静态集合只增不减、ThreadLocal 未 remove、监听器未注销、连接/流未关闭、无界线程池队列、本地缓存无淘汰。"
+        },
+        {
+          "q": "堆和栈有什么区别？栈里面有什么？",
+          "a": "堆是线程共享的对象分配区域，由 GC 管理，空间大、访问稍慢；栈是线程私有的，生命周期与线程一致，每个方法调用压入一个栈帧，包含局部变量表、操作数栈、动态链接、方法返回地址。栈由 `-Xss` 控制，深度过大会 `StackOverflowError`，线程数过多会无法创建本地线程；堆内存不足会 `OutOfMemoryError: Java heap space`。"
+        },
+        {
+          "q": "JDK 8 为什么用元空间替换永久代？",
+          "a": "永久代大小受限且难以调优（`-XX:MaxPermSize`），动态生成类多时容易 `PermGen space` OOM；永久代由 JVM 管理、GC 效率低。元空间使用本地内存，按需自动扩展，默认只受可用物理内存限制，同时 HotSpot 与 JRockit 合并后统一了方法区实现。"
+        },
+        {
+          "q": "对象创建的过程是怎样的？内存怎么分配？",
+          "a": "① 类加载检查（常量池能否定位到类、是否已加载解析初始化）；② 分配内存，方式有指针碰撞（规整内存配合压缩整理 GC）和空闲列表（不规整内存），并发安全靠 CAS 重试或 TLAB（每个线程预先分配一小块 Eden）；③ 内存空间初始化为零值；④ 设置对象头（Mark Word、类元指针）；⑤ 执行 `<init>` 构造方法。"
+        },
+        {
+          "q": "常见的垃圾回收算法和收集器有哪些？G1 有什么特点？",
+          "a": "算法：标记-清除（碎片）、复制（新生代）、标记-整理（老年代）、分代收集。收集器：Serial / Serial Old（单线程）、Parallel Scavenge / Parallel Old（吞吐优先，JDK 8 默认）、CMS（并发标记清除、低延迟、有碎片）、G1（Region 分区、按回收价值优先、可设停顿目标，JDK 9+ 默认）、ZGC（并发整理，毫秒级停顿）。G1 把堆分成大小相等的 Region，年轻代和老年代不再是连续区域，通过 Remembered Set 处理跨区引用，用 `-XX:MaxGCPauseMillis` 设定目标停顿时间。"
+        },
+        {
+          "q": "强引用、软引用、弱引用、虚引用有什么区别？",
+          "a": "强引用：普通 new 引用，可达就绝不回收；软引用：内存不足时才回收，适合做缓存（如图片缓存）；弱引用：下一次 GC 必回收，ThreadLocalMap 的 key、WeakHashMap 使用它；虚引用：不能访问对象，仅在对象被回收时收到通知，用于管理堆外内存（如 DirectByteBuffer 的 Cleaner）。"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "下列关于 JVM 运行时数据区的说法，正确的是？",
+          "options": [
+            "堆是线程私有的",
+            "程序计数器是线程共享的",
+            "JDK 8 中字符串常量池和静态变量都在堆中",
+            "虚拟机栈属于线程共享区域"
+          ],
+          "answer": 2,
+          "explain": "JDK 7 起字符串常量池移到堆中，JDK 8 起静态变量也在堆中；程序计数器、虚拟机栈、本地方法栈是线程私有的，堆和方法区是线程共享的。"
+        },
+        {
+          "q": "栈溢出（StackOverflowError）最常见的原因是？",
+          "options": [
+            "堆内存设置过大",
+            "方法递归调用没有终止条件、栈帧累积过多",
+            "创建了太多对象",
+            "元空间不足"
+          ],
+          "answer": 1,
+          "explain": "每个方法调用压入一个栈帧，无限递归会耗尽栈深度；可以通过 -Xss 调整每个线程的栈大小，但根治要修正递归逻辑。"
+        },
+        {
+          "q": "程序报错 `java.lang.OutOfMemoryError: unable to create native thread`，最可能的原因是？",
+          "options": [
+            "堆内存不够大",
+            "元空间不足",
+            "线程数量过多（或每个线程栈过大 / 受容器内存限制）导致操作系统无法再创建线程",
+            "直接内存不足"
+          ],
+          "answer": 2,
+          "explain": "每个 Java 线程都需要操作系统线程栈（-Xss，默认约 1MB）等本地资源；线程数过多、-Xss 过大或容器内存上限限制时，会报无法创建本地线程，而不是堆溢出。"
+        }
+      ]
+    },
+    "mysql-index": {
+      "id": "mysql-index",
+      "title": "联合索引：最左前缀、回表与覆盖索引",
+      "tagline": "一条 SQL 到底扫了多少行",
+      "phase": "阶段三 · 工程与框架",
+      "tags": [
+        "MySQL",
+        "索引优化"
+      ],
+      "demoKey": "index",
+      "demoTitle": "实时演示：在 240 行的教学表上执行查询",
+      "project": "对应演示：IndexDemoController",
+      "concept": "InnoDB 索引底层是 **B+ 树**：非叶子节点只存键和指向子节点的指针，叶子节点存数据并用双向链表相连。**主键索引就是聚簇索引**，叶子节点存整行记录；**二级索引**（普通/联合索引）的叶子节点存索引列 + 主键值，查非索引列时要拿主键回聚簇索引再查一次，这就是**回表**。如果查询需要的列都在二级索引里（包括主键），直接从索引返回，叫**覆盖索引**，EXPLAIN 的 Extra 显示 `Using index`。\n\n联合索引 `idx_name_age_city(name, age, city)` 先按 name 排序，name 相同再按 age，再相同按 city，类似电话簿先按姓、再按名排序。**最左前缀原则**：等值查询要从最左列开始、按顺序连续使用才能用索引定位；`WHERE age = 25` 跳过了 name，用不上这个索引；`name = '张伟' AND age > 20` 中 name、age 可用于定位与范围扫描，排在范围列之后的 city 不能继续用于索引定位（只能过滤）。\n\nInnoDB 默认页大小 16KB。非叶子节点一页可放上千个键，叶子节点存记录，因此一棵 3 层的 B+ 树就能支撑千万级数据，查任意一行大约只需 3 次磁盘 IO。\n\n`EXPLAIN` 重点看这些列：`type`（依次变差的 const、eq_ref、ref、range、index、ALL）、`key`（实际使用的索引）、`key_len`（用了联合索引的哪些列）、`rows`（预估扫描行数）、`Extra`（`Using index` 覆盖索引、`Using index condition` 索引下推、`Using where`、`Using filesort` 外部排序、`Using temporary` 临时表）。\n\n索引能加速 WHERE、JOIN、ORDER BY / GROUP BY，但每个索引都会增加写入成本、占用存储和缓冲池。主键尽量用自增或趋势递增的 ID，随机 UUID 会导致页分裂与写放大。演示在 240 行确定性数据上，按勾选的 WHERE 条件和查询列，模拟是否命中索引、扫描多少行、是否回表。",
+      "deep": [
+        {
+          "title": "B+ 树为什么适合数据库索引：3 层能存多少",
+          "body": "对比其他结构：\n\n- **哈希表**：等值查询 O(1)，但不支持范围查询、排序和最左前缀匹配；\n- **二叉搜索树 / 红黑树**：每个节点只存一个键，树高为 log2(n)，1000 万数据约 23 层，意味着 23 次随机磁盘 IO；\n- **B 树**：多路平衡树，但非叶子节点也存数据，单页能放的键更少、树更高，且范围查询需要中序回溯；\n- **B+ 树**：非叶子节点只存键和指针，扇出极大；所有数据在叶子，叶子间有双向链表，范围查询和排序只需顺着链表扫。\n\n粗算一下：16KB 的页，若键 8 字节、指针 6 字节，一个非叶子页约存 `16384 / 14 ≈ 1170` 个键；叶子页放 1KB 的行约 16 行。`1170 × 1170 × 16 ≈ 2190 万`行，只需 3 层。若换成每页放更小的行，3 层能存的更多；4 层则可到百亿级。这就是为什么“千万级表只要 3 次 IO”是常见估算。"
+        },
+        {
+          "title": "回表、覆盖索引与索引下推（ICP）",
+          "body": "**回表**：执行 `SELECT phone FROM users WHERE name = '张伟'` 且只有 `idx(name, age, city)` 时，先在二级索引定位到 name='张伟' 的记录，拿到主键 id，再逐条回聚簇索引读取整行取 phone。回表次数约等于命中行数，命中很多时优化器可能直接放弃索引走全表扫描。\n\n**覆盖索引**：把查询列控制在索引内即可避免回表：\n\n```sql\n-- 覆盖索引：id、name、age 都在 idx_name_age_city 叶子节点里\nSELECT id, name, age FROM users WHERE name = '张伟';\n-- Extra: Using index\n```\n\n这也是为什么 `SELECT *` 往往拖慢查询：它几乎必然导致回表。\n\n**索引下推（Index Condition Pushdown，MySQL 5.6+）**：对于 `WHERE name LIKE '张%' AND age = 25`，age 不能用于定位，但存储引擎可以在遍历索引记录时就先判断 age，把不满足的记录过滤掉再回表，减少回表次数，Extra 显示 `Using index condition`。\n\n注意：本项目演示为了直观，把「前缀」定义为 WHERE 中从 name 开始连续出现的列；真实优化器中，范围条件（`>`、`<`、`BETWEEN`、前缀 `LIKE`）之后的索引列不能继续用于索引定位，只能做过滤或 ICP。"
+        },
+        {
+          "title": "索引失效与优化器的取舍",
+          "body": "常见索引失效场景：\n\n- **违反最左前缀**：联合索引 `(a, b, c)`，查询只带 b 或 c；\n- **索引列上做函数或运算**：`WHERE DATE(create_time) = '2024-01-01'`、`WHERE age + 1 = 26`，应改写为对常量运算 `create_time >= '2024-01-01' AND create_time < '2024-01-02'`、`age = 25`；\n- **隐式类型转换**：`phone` 是 varchar，却写 `WHERE phone = 13800000000`，会对列做转换；\n- **LIKE 以通配符开头**：`LIKE '%伟'` 无法确定前缀；\n- **OR 连接的条件中有一列没有索引**（或 index merge 不适用）；\n- **区分度太低**：性别列只有两个值，优化器判断走索引后回表成本高于全表扫描；\n- **查询结果占全表比例过大**（如超过 20%~30%），优化器会选择全表扫描。\n\n所以“有索引”不等于“会走索引”。决策者是**基于成本的优化器**：它会估算走索引的随机 IO + 回表成本与全表扫描的顺序 IO 成本，谁低选谁。我们要做的是让索引真正便宜：高区分度、覆盖索引、少回表、统计信息准确（必要时 `ANALYZE TABLE`）。\n\n关于联合索引的列顺序：等值条件列放前面、范围条件列放后面、需要排序的列紧跟在等值列之后（如 `WHERE a = ? ORDER BY b` 建 `(a, b)` 可避免 filesort）。"
+        },
+        {
+          "title": "聚簇索引、主键选择与页分裂",
+          "body": "InnoDB 的表数据本身就按主键组织在聚簇索引的叶子节点中，所以一张表只能有一个聚簇索引；没有主键时 InnoDB 会选择第一个非空唯一索引，否则生成隐式的 6 字节 rowid。二级索引的叶子节点存的是主键值，所以**主键越长，所有二级索引都跟着变大**。\n\n主键为什么推荐自增：B+ 树按主键有序存放，自增 ID 每次都在最右侧追加，页几乎总是顺序写满，页利用率高。随机主键（如 UUID）插入位置随机，页写满后需要拆分（页分裂），留下碎片、增加 IO 和空间浪费，还会让所有二级索引跟着改动，称为写放大。\n\nMyISAM 则是非聚簇索引，主键索引和二级索引结构相同，叶子节点存的是数据行的物理地址，数据行另外按插入顺序存放。另一点：InnoDB 的行锁、间隙锁、Next-Key Lock 都加在索引记录上，WHERE 条件没走索引时可能扩大锁范围甚至锁表，这是索引影响并发写的另一面。"
+        }
+      ],
+      "points": [
+        "联合索引按最左列优先排序；等值条件从最左列开始、不跳列才能用索引定位。",
+        "范围条件之后的索引列不能继续用于索引定位，只能在取出索引记录后过滤（可用 ICP）。",
+        "二级索引要查非索引列时需要回表，回表次数约等于命中行数。",
+        "查询列全部在索引中（含主键）→ 覆盖索引，Extra 显示 Using index。",
+        "主键索引即聚簇索引，叶子存整行；二级索引叶子存「索引列 + 主键」。",
+        "优化器按成本选索引：区分度低、结果占比大、需要大量回表时可能放弃索引走全表扫描。",
+        "主键用自增或趋势递增，避免随机 UUID 造成的页分裂与写放大。"
+      ],
+      "code": "-- 联合索引 idx_name_age_city(name, age, city)\nALTER TABLE users ADD INDEX idx_name_age_city (name, age, city);\n\n-- 覆盖索引：id、name、age 都在索引中，无需回表\nEXPLAIN SELECT id, name, age FROM users\n WHERE name = '张伟' AND age > 20;\n-- type=range, key=idx_name_age_city, Extra=Using index\n\n-- 需要回表：phone 不在索引里\nEXPLAIN SELECT id, name, phone FROM users\n WHERE name = '张伟' AND age = 25;\n-- key=idx_name_age_city, rows 很小，Extra=Using where（需回表取 phone）\n\n-- 违反最左前缀：无法使用该联合索引\nEXPLAIN SELECT * FROM users WHERE age = 25 AND city = '深圳';\n\n-- 索引下推：name 前缀 + age 过滤尽量在存储引擎完成\nEXPLAIN SELECT * FROM users\n WHERE name LIKE '张%' AND age = 25;\n-- Extra=Using index condition",
+      "pitfalls": [
+        "认为“建了索引就会走”：优化器比较成本，区分度太低、回表太多、结果占比过大时可能直接全表扫描。",
+        "给多个单列索引（a）、（b）就以为等于联合索引（a, b）：前者的 index merge 能力有限，后者一个索引即可同时过滤多列，且列顺序必须从最左开始用。",
+        "在索引列上做函数、算术或隐式类型转换（如 `DATE(create_time)=?`、varchar 列传数字）：会导致无法用索引定位，应把运算移到常量侧。",
+        "`SELECT *`：几乎必然导致回表，也无法利用覆盖索引；只查业务需要的列。",
+        "索引越多越好：每个索引都增加写入开销、占用磁盘和缓冲池，还会增加优化器选择成本；一般控制在一张表 5~6 个以内。",
+        "用随机 UUID 作主键：导致页分裂与写放大，且主键过长会让所有二级索引膨胀；用自增或雪花等趋势递增 ID。",
+        "忽略 ORDER BY / GROUP BY 的索引利用：`WHERE a=? ORDER BY b` 建 `(a,b)` 可避免 filesort；分页 `LIMIT 100000, 10` 应先按条件定位再关联。"
+      ],
+      "interview": [
+        {
+          "q": "为什么 MySQL 索引使用 B+ 树而不是 B 树或哈希表？",
+          "a": "B+ 树只有叶子节点存数据、叶子之间用链表相连，非叶子节点能容纳更多索引项，树更矮（一般 3 层存千万级数据），磁盘 IO 更少；叶子链表适合范围查询和排序。哈希索引不支持范围查询和排序；B 树非叶子节点也存数据，范围查询需要回溯。"
+        },
+        {
+          "q": "什么情况下索引会失效？",
+          "a": "① 不满足最左前缀（跳过最左列）；② 对索引列使用函数、算术表达式；③ 发生隐式类型转换；④ LIKE 以通配符开头（`%abc`）；⑤ OR 条件有一列没有索引（或 index merge 不适用）；⑥ 数据量很小或区分度太低、或结果占比过大时优化器选择全表扫描；⑦ 使用 `!=` / `NOT IN` 时可能失效。"
+        },
+        {
+          "q": "什么是回表、覆盖索引和索引下推？怎么避免回表？",
+          "a": "回表：二级索引叶子只有索引列和主键，查非索引列时要按主键回聚簇索引再查整行。覆盖索引：查询的所有列都在二级索引里，直接从索引返回，Extra 为 Using index，无需回表。索引下推（ICP）：WHERE 中不能用于索引定位的索引列条件，下推到存储引擎在索引记录上先过滤，减少回表，Extra 为 Using index condition。避免回表的方法：只查必要列、把常用查询列加入联合索引形成覆盖索引、避免 SELECT *。"
+        },
+        {
+          "q": "InnoDB 的聚簇索引和 MyISAM 的索引有什么区别？",
+          "a": "InnoDB 使用聚簇索引：主键索引的叶子节点直接存整行数据，表就是按主键组织的；二级索引叶子存索引列 + 主键，查询非索引列需要回表。MyISAM 是非聚簇索引：主键索引和二级索引都是叶子存数据行物理地址的 B+ 树，数据单独存放，查任何列都要按地址再访问数据文件（都相当于一次“回表”），不支持事务和行锁。"
+        },
+        {
+          "q": "主键为什么推荐用自增而不是 UUID？",
+          "a": "InnoDB 按主键顺序把记录存在 B+ 树叶子中。自增主键每次在最右侧追加，页顺序写满、利用率高；随机 UUID 插入位置随机，容易触发页分裂和碎片，写放大严重，且 UUID 36 字符比 bigint 8 字节大，会让所有二级索引一起变大、降低缓存命中率。分布式场景可用雪花 ID 这类趋势递增的 64 位 ID。"
+        },
+        {
+          "q": "EXPLAIN 重点关注哪些字段？慢 SQL 排查步骤是什么？",
+          "a": "重点：type（访问类型，最好到 range/ref，避免 ALL）、key（实际用的索引）、key_len（联合索引用了几列）、rows（预估扫描行数）、filtered、Extra（Using index 好，Using filesort / Using temporary 需关注）。排查：开启 slow_query_log 慢查询日志与 long_query_time → 用 mysqldumpslow / pt-query-digest 找最耗时 SQL → EXPLAIN 分析执行计划 → 检查统计信息（ANALYZE TABLE）→ 建/改联合索引或改写 SQL（避免函数、分页优化）→ 回归压测验证。"
+        },
+        {
+          "q": "为什么某条 SQL 明明有索引，优化器却选择全表扫描？",
+          "a": "优化器基于成本估算：如果 WHERE 过滤后命中的行占比很大（如 30% 以上），走二级索引需要大量回表（随机 IO），成本可能高于顺序全表扫描；另外索引区分度低、统计信息过期失真、隐式类型转换导致无法使用索引时也会如此。可用 `FORCE INDEX` 验证，但更应修正索引设计或 SQL。"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "索引 idx(name, age, city) 下，`WHERE age = 25 AND city = '深圳'` 能有效使用该索引吗？",
+          "options": [
+            "能，用到全部三列",
+            "不能，缺少最左列 name，无法用该索引定位",
+            "能，用到 age 和 city",
+            "只能用 city"
+          ],
+          "answer": 1,
+          "explain": "联合索引必须先匹配最左列 name，跳过后整体无法用于索引定位（MySQL 8.0 的 skip scan 在特定场景下可用，但不是默认行为）。"
+        },
+        {
+          "q": "下列哪个查询可以使用覆盖索引（无需回表）？",
+          "options": [
+            "SELECT * FROM users WHERE name = '张伟'",
+            "SELECT phone FROM users WHERE name = '张伟'",
+            "SELECT id, name, age FROM users WHERE name = '张伟'",
+            "SELECT name, phone FROM users WHERE name = '张伟'"
+          ],
+          "answer": 2,
+          "explain": "id、name、age 都在二级索引 idx(name, age, city) 的叶子节点中（id 是隐含主键），不需要回表；phone 不在索引里，需要回表。"
+        },
+        {
+          "q": "查询 `WHERE name = '张伟' AND age > 20 AND city = '深圳'`，使用联合索引 idx(name, age, city) 时，city 条件的作用是？",
+          "options": [
+            "参与 B+ 树范围定位，减少扫描行数",
+            "无法用于索引定位，只能在取出索引记录后过滤（可借助索引下推）",
+            "完全无效，只能回表后再过滤",
+            "必须再给 city 建单列索引才生效"
+          ],
+          "answer": 1,
+          "explain": "name 等值、age 范围用于索引定位；范围列之后的 city 不能再参与索引定位，但 InnoDB 可在索引记录上先过滤（索引下推，Using index condition），减少回表次数。"
+        }
+      ]
+    },
+    "ioc-circular": {
+      "id": "ioc-circular",
+      "title": "Spring IoC、AOP 与循环依赖",
+      "tagline": "手写一个 mini-Spring 容器看它怎么工作",
+      "phase": "阶段三 · 工程与框架",
+      "tags": [
+        "Spring",
+        "设计模式"
+      ],
+      "demoKey": "ioc",
+      "demoTitle": "实时演示：启动 mini-Spring 容器，追踪 Bean 的创建与注入",
+      "project": "对应子项目：wheel/ioc/MiniIocContainer 等",
+      "concept": "**IoC（控制反转）** 把对象的创建与依赖装配从业务代码交给了容器：容器扫描注解（`@Component` / `@Service` / `@Bean`）得到 Bean 定义，负责实例化、属性填充、初始化，最后放入单例池。业务代码面向接口编程，依赖通过 `@Autowired` 注入，生命周期由容器统一管理。\n\n**Bean 生命周期**（简化）：实例化 → 属性填充（依赖注入）→ Aware 回调 → `BeanPostProcessor` 前置处理 → `@PostConstruct` / `InitializingBean.afterPropertiesSet()` → `BeanPostProcessor` 后置处理（**AOP 代理通常在这里生成**）→ 使用 → 销毁（`@PreDestroy` / `DisposableBean`）。默认作用域是单例（singleton）。\n\n**循环依赖**：A 依赖 B，B 又依赖 A。Spring 用**三级缓存**解决单例字段注入的循环依赖：\n\n- 一级 `singletonObjects`：完整成品单例；\n- 二级 `earlySingletonObjects`：提前暴露的半成品；\n- 三级 `singletonFactories`：生成早期引用的 `ObjectFactory`。\n\nA 实例化后先把工厂放入三级缓存；填充属性需要 B，于是先创建 B；B 注入 A 时从三级缓存拿到 A 的早期引用并升级到二级缓存；B 初始化完成，A 也能完成属性填充。这样两个对象都能拿到对方的引用。\n\n**构造器注入无法解决循环依赖**：创建 A 必须先拿到完整的 B 作为构造参数，而 B 又需要 A，两者连实例化都完成不了。Spring Boot 2.6 起默认禁止循环依赖（`spring.main.allow-circular-references=false`），出现环时应该在设计上拆掉（`@Lazy` 注入代理、事件解耦、抽第三个 Bean）。\n\n**AOP** 基于动态代理把日志、事务、缓存等横切逻辑织入方法调用前后：JDK 动态代理基于接口（`Proxy.newProxyInstance`），CGLIB 通过 ASM 生成目标类的子类（要求类和方法非 final），Spring Boot 2.x 默认使用 CGLIB。同一个类里 `this.b()` 直接调用会绕过代理，所以 `@Transactional` 写在被同类方法调用的方法上会失效。\n\n演示里运行手写的 `MiniIocContainer`：扫描组件、实例化、三级缓存提前暴露、字段注入、JDK 代理，每一步都实时记录；把「三级缓存」关掉可以看到循环依赖报错。",
+      "deep": [
+        {
+          "title": "三级缓存源码级流程：doGetBean 做了什么",
+          "body": "核心调用链：`doGetBean` → `getSingleton(beanName, true)` → 未命中则 `createBean` → `doCreateBean`：\n\n1. `createBeanInstance`：反射调用构造器创建原始对象；\n2. `addSingletonFactory(beanName, () -> getEarlyBeanReference(beanName, mbd, bean))`：把**对象工厂**放进三级缓存 `singletonFactories`。工厂里的 `getEarlyBeanReference` 会遍历所有 `SmartInstantiationAwareBeanPostProcessor`（其中 `AbstractAutoProxyCreator` 负责 AOP），**如果需要代理就在这里提前生成代理对象并返回**；\n3. `populateBean`：注入属性。此时若依赖 B，转去创建 B；\n4. B 注入 A 时再次调用 `getSingleton(beanName, true)`，发现三级缓存里有 A 的工厂，执行工厂拿到 A 的引用（可能是代理），把结果放入二级缓存 `earlySingletonObjects`、移出三级缓存；\n5. B 完成初始化进入一级缓存；A 继续填充其余属性、初始化（含后置处理），最后同样进入一级缓存，并清理二级、三级缓存。\n\n整个过程是：一级存成品，二级存提前暴露的半成品/代理，三级存“生产早期引用的工厂”。"
+        },
+        {
+          "title": "为什么需要第三级缓存？去掉会怎样",
+          "body": "如果只是为了打破“A 等 B、B 等 A”的死锁，二级缓存似乎就够了：A 实例化后直接把 `this` 放进二级缓存，B 就能拿到。但这样会在**有 AOP 时出问题**：\n\n- A 可能需要被代理（日志、事务、`@Async`），而代理通常是在初始化阶段的后置处理器里创建的；\n- 如果把原始对象提前暴露给 B，B 注入的是**没被代理的 A**，而容器最终暴露的是**代理后的 A**，两者不是同一个对象，事务、日志等增强就会失效；\n- 如果改成实例化后就立刻创建代理，又可能过早调用后置处理器、而且无法保证代理只创建一次。\n\n第三级缓存用 `ObjectFactory` 把“是否要提前生成代理、什么时候生成”做成懒回调：只有当真的发生循环依赖、被提前引用时才调用 `getEarlyBeanReference`，生成的代理放进二级缓存；这样无论被引用多少次，拿到的都是同一个代理对象，最终容器中也放同一个。没有 AOP 的场景下，第三级缓存确实看起来是多余的，但从框架通用性看它是必需的。"
+        },
+        {
+          "title": "哪些循环依赖解决不了：构造器、prototype 与 @Async",
+          "body": "三级缓存只对**单例 + 字段/setter 注入**生效，以下情况无解或会报错：\n\n- **构造器注入**：实例化都完不成，没有机会放入三级缓存。Spring 官方本身就推荐构造器注入（可保证依赖不为 null、字段 final、便于测试），循环依赖应该通过设计消除；\n- **prototype 作用域**：原型 Bean 不缓存，每次获取都新建，无法提前暴露；\n- **被后置处理器在初始化阶段才包装的 Bean**（典型如 `@Async`、自定义 `BeanPostProcessor`）：提前暴露的是原始对象，最终却要被包装成代理，Spring 会检测到并抛出 `BeanCurrentlyInCreationException`，提示“…has been injected into other beans … in its raw version as part of a circular reference, but has eventually been wrapped”；\n- **Spring Boot 2.6+**：默认 `spring.main.allow-circular-references=false`，升级后会直接启动失败，报 “The dependencies of some of the beans in the application context form a cycle”，需要重构。\n\n拆环的常用手段：在注入点加 `@Lazy`（注入一个代理，真正使用时才初始化）；把方法挪到第三个 Bean 或用 Spring 事件解耦；确实要临时兼容可把 `allow-circular-references` 设为 true，但不建议长期保留。"
+        },
+        {
+          "title": "AOP 代理选择与自调用失效",
+          "body": "Spring AOP 是运行期织入：容器在 Bean 初始化后置处理阶段，用代理对象替换原始对象放入单例池。\n\n- **JDK 动态代理**：要求目标类实现接口，生成实现相同接口的 `$Proxy` 类，只能代理接口中声明的方法；\n- **CGLIB**：通过 ASM 生成目标类的子类并重写方法，不要求接口，但 final 类无法代理、final / private / static 方法无法被增强；\n- Spring 默认“有接口用 JDK，无接口用 CGLIB”；Spring Boot 2.x 默认 `spring.aop.proxy-target-class=true`，统一用 CGLIB，避免按接口注入时的类型问题。\n\n**自调用失效**：`this.b()` 是对象内部直接调用，不经过代理，因此 `b()` 上的 `@Transactional`、`@Cacheable`、`@Async` 都不会生效。常见修复：把 `b()` 移到另一个 Bean；注入自己（`@Autowired @Lazy private XxxService self;`）；或 `AopContext.currentProxy()`（需开启 `exposeProxy=true`）。另外 `private`、`static`、构造器上的事务注解也不生效。"
+        }
+      ],
+      "points": [
+        "IoC 容器负责实例化与依赖注入，代码面向接口编程，降低耦合。",
+        "Bean 默认单例，生命周期：实例化 → 属性填充 → 初始化 → 使用 → 销毁。",
+        "三级缓存：成品池、早期引用池、对象工厂；第三级用于在提前引用时生成 AOP 代理并保证只生成一次。",
+        "三级缓存只解决单例字段/setter 注入的循环依赖；构造器注入、prototype 无解。",
+        "Spring Boot 2.6+ 默认禁止循环依赖，遇到启动报错应重构拆环，而不是长期打开开关。",
+        "JDK 动态代理基于接口，CGLIB 基于子类；Spring Boot 2.x 默认用 CGLIB。",
+        "类内 this 自调用绕过代理，事务/缓存/异步注解会失效。"
+      ],
+      "code": "// 1. 出现循环依赖时，最轻量的缓解：@Lazy 注入代理\n@Service\npublic class OrderServiceImpl implements OrderService {\n    @Autowired\n    @Lazy\n    private UserService userService;\n}\n\n// 2. 同类自调用会让 @Transactional 失效\n@Service\npublic class PayService {\n    public void pay() {\n        this.createRecord();       // 不经过代理 → 事务不生效\n    }\n\n    @Transactional\n    public void createRecord() { /* ... */ }\n}\n\n// 3. 解决自调用：注入自身代理（或把方法拆到另一个 Bean）\n@Service\npublic class PayServiceFixed {\n    @Autowired @Lazy private PayServiceFixed self;\n\n    public void pay() {\n        self.createRecord();       // 通过代理调用 → 事务生效\n    }\n\n    @Transactional\n    public void createRecord() { /* ... */ }\n}",
+      "pitfalls": [
+        "以为三级缓存能解决所有循环依赖：构造器注入、prototype 作用域都无解；`@Async` 等“初始化阶段才包装代理”的 Bean 也会报错。",
+        "Spring Boot 2.6+ 升级后直接打开 allow-circular-references：掩耳盗铃，环依然存在；应 @Lazy、拆 Bean 或用事件解耦。",
+        "同类内部 `this.method()` 调用，以为 `@Transactional` / `@Cacheable` / `@Async` 生效：实际绕过了代理对象。",
+        "一个接口有多个实现类却只写 `@Autowired private XxxService s;`：需要 `@Qualifier`、`@Primary` 或按名称注入，否则启动报 NoUniqueBeanDefinitionException。",
+        "单例 Bean 注入 prototype Bean：只在注入时创建一次，之后每次用到的都是同一个对象；需要 `@Lookup`、`ObjectProvider` 注入工厂。",
+        "把 `@Transactional` 标在 private / 静态 / final 方法或构造器上：代理无法重写这些方法，事务不生效。",
+        "忘记 `@Component` 扫描路径或 Bean 在容器外 `new` 出来，然后疑惑依赖为什么是 null。"
+      ],
+      "interview": [
+        {
+          "q": "Spring 的三级缓存分别是什么，为什么需要第三级？",
+          "a": "一级 `singletonObjects` 存完整成品；二级 `earlySingletonObjects` 存提前暴露的半成品；三级 `singletonFactories` 存生成早期引用的 ObjectFactory。需要第三级是为了在对象被提前引用时，通过工厂的 `getEarlyBeanReference` 生成并缓存 AOP 代理（保证注入给别人的是代理对象，且同一 Bean 的代理只创建一次）；没有 AOP 时二级看起来够用，但框架无法预知是否需要代理。"
+        },
+        {
+          "q": "AOP 中 JDK 代理和 CGLIB 有什么区别？",
+          "a": "JDK 动态代理基于接口和反射生成 `$Proxy` 类，只能代理接口方法；CGLIB 通过 ASM 生成目标类的子类并重写方法，不要求接口，但 final 类/方法无法代理，构造器会被调用两次（代理类实例化时）。Spring 默认有接口用 JDK、无接口用 CGLIB；Spring Boot 2.x 默认统一强制 CGLIB。"
+        },
+        {
+          "q": "构造器注入为什么解决不了循环依赖？Spring 为什么推荐构造器注入？",
+          "a": "构造器注入要求在实例化时就传入完整的依赖对象：创建 A 需要 new B()，创建 B 又需要 new A()，两者都无法完成实例化，三级缓存无法介入（还没对象可暴露）。推荐构造器注入是因为：依赖不可变（可 final）、保证非 null、暴露设计问题（循环依赖在启动时就发现）、便于单元测试；循环依赖本身往往说明职责划分有问题。"
+        },
+        {
+          "q": "Spring Bean 的生命周期是怎样的？BeanPostProcessor 在什么时候起作用？",
+          "a": "实例化（构造器）→ 属性填充（依赖注入）→ Aware 回调（BeanNameAware 等）→ `BeanPostProcessor.postProcessBeforeInitialization` → 初始化（`@PostConstruct`、`afterPropertiesSet`、init-method）→ `postProcessAfterInitialization`（AOP 代理在此生成）→ Bean 就绪使用 → 容器关闭时销毁（`@PreDestroy`、`destroy`）。BeanPostProcessor 可以对所有 Bean 做前后加工，AOP、@Async 等能力都基于它。"
+        },
+        {
+          "q": "@Transactional 在哪些情况下会失效？",
+          "a": "① 类内 `this` 自调用（不经过代理）；② 方法不是 public、或 static / final；③ 异常被 catch 后没有重新抛出（默认只对 RuntimeException / Error 回滚）；④ 抛出的是受检异常（需配置 rollbackFor）；⑤ 类本身没有被 Spring 管理（自己 new 的对象）；⑥ 事务传播行为配置不当；⑦ 数据库引擎不支持事务（如 MyISAM）。"
+        },
+        {
+          "q": "Spring Boot 2.6 之后默认禁止循环依赖，升级后启动报错怎么办？",
+          "a": "报错信息会直接展示依赖环（`┌───┐` 图）。处理原则是重构：把环上公共逻辑抽到第三个 Bean、改用事件或回调解耦、在注入点加 `@Lazy` 生成代理延迟初始化。临时兼容可设置 `spring.main.allow-circular-references=true`，但只应作为过渡。"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "以下哪种情况 Spring 无法解决循环依赖？",
+          "options": [
+            "A 用 @Autowired 字段注入 B，B 用 @Autowired 字段注入 A（默认单例）",
+            "A 和 B 都用构造器注入对方",
+            "A 用 setter 注入 B，B 用字段注入 A（默认单例）",
+            "A 用字段注入 B，B 用 setter 注入 A（默认单例）"
+          ],
+          "answer": 1,
+          "explain": "构造器注入时，创建 A 必须先传给构造器一个完整的 B，B 又要 A，实例化都无法完成，三级缓存也无能为力。其他几种都是字段/setter 注入，可以利用提前暴露解决。"
+        },
+        {
+          "q": "JDK 动态代理只能代理什么？",
+          "options": [
+            "任意类",
+            "实现了接口的类",
+            "只有 public 类",
+            "final 类也行"
+          ],
+          "answer": 1,
+          "explain": "JDK 动态代理基于 `Proxy.newProxyInstance(ClassLoader, interfaces, InvocationHandler)`，生成的代理类实现相同接口，只能代理接口中声明的方法；没有接口的类要用 CGLIB。"
+        },
+        {
+          "q": "同一个 Service 类中，方法 a() 直接调用本类对象上的 `this.b()`，而 b() 上有 `@Transactional`，b() 的事务会生效吗？",
+          "options": [
+            "会生效，注解写在方法上就会被代理",
+            "不会生效，内部调用不经过代理对象",
+            "只有开启 CGLIB 后才会生效",
+            "抛异常，Spring 启动时禁止这种写法"
+          ],
+          "answer": 1,
+          "explain": "Spring AOP 通过代理对象增强目标 Bean，`this` 指向的是未被代理的原始对象，`this.b()` 不经过代理，因此事务拦截器不会执行，注解失效。"
+        }
+      ]
+    },
+    "ratelimit": {
+      "id": "ratelimit",
+      "title": "限流算法：令牌桶、滑动窗口与固定窗口",
+      "tagline": "同样的流量，为什么三种算法放行的结果不一样",
+      "phase": "阶段四 · 实战与冲刺",
+      "tags": [
+        "高并发",
+        "中间件"
+      ],
+      "demoKey": "ratelimit",
+      "demoTitle": "实时演示：真实限流器模拟突发流量",
+      "project": "对应子项目：wheel/ratelimit/TokenBucket 等",
+      "concept": "限流的目的：在入口处限制单位时间通过的请求数量，保护下游（数据库、下游服务、线程池）不被突发流量打垮，把“过载崩溃”变成“部分拒绝”。\n\n四种常见算法：\n\n- **固定窗口计数**：每个时间窗口（如 1 秒）独立计数，达到阈值即拒绝。实现最简单（Redis `INCR` + 过期时间），但窗口交界处可能瞬间通过两倍流量：第 1 秒末尾放行 10 个、第 2 秒开头又放行 10 个，0.2 秒内实际通过了 20 个。\n- **滑动窗口日志**：记录窗口内每次放行请求的时间戳，每次请求先淘汰窗口外的记录再判断数量。它按“最近 1 秒”统计，没有边界突刺；代价是每个 key 需要保存最多 limit 个时间戳，内存随阈值增长，高 QPS 下占用较大。\n- **令牌桶**：以固定速率往桶里放令牌，桶容量是上限；请求取走一个令牌才能放行，桶空则拒绝或排队。既限制平均速率，又允许桶中积累的令牌应对短时突发，是最常用的算法。\n- **漏桶**：请求先进入桶，再以恒定速率流出，超出桶容量的请求被拒绝或排队。它强制输出平滑、不允许突发。\n\n此外还有滑动窗口计数近似（把窗口切成小格子加权估算）和自适应限流（根据 CPU、RT、负载动态调整阈值）。\n\n分布式限流常用 **Redis + Lua** 保证“判断 + 计数/放行”的原子性：固定窗口用 `INCR` 并在首次设置过期时间；滑动窗口用 ZSET（`ZREMRANGEBYSCORE` 移除过期记录、`ZCARD` 计数、`ZADD` 记录本次时间）。单机本地限流（Guava、Sentinel 单机模式、信号量）执行快，但阈值是每个实例独立的，扩容后总阈值会放大；通常本地限流做第一道兜底，再配合网关或 Redis 做全局限流。\n\n设计限流时还要确定：限流维度（用户、IP、接口、商品）、被拒后的响应（快速失败返回 429，或排队等待）、阈值来源（容量评估与压测，而不是拍脑袋）。演示里调整速率、容量与突发流量，看三种算法放行/拒绝的差异曲线。",
+      "deep": [
+        {
+          "title": "四种算法横向对比：怎么选",
+          "body": "| 算法 | 平滑度 | 是否允许突发 | 额外内存 | 典型场景 |\n|---|---|---|---|---|\n| 固定窗口 | 差（边界 2 倍） | 只在边界突发 | O(1) | 粗粒度计数、短信/接口防刷（配合较短窗口） |\n| 滑动窗口日志 | 好 | 不允许（按最近窗口精确统计） | 每 key 存 limit 个时间戳 | 低 QPS、精确防刷 |\n| 令牌桶 | 中（平均速率受限） | 允许，受桶容量限制 | O(1) | API 网关、对外接口、允许短时打满的场景 |\n| 漏桶 | 最好（恒定流出） | 不允许，超出排队/拒绝 | 队列容量 | 保护下游恒定处理能力、消息消费 |\n\n选型口诀：**要允许突发用令牌桶，要严格平滑用漏桶，要精确统计用滑动窗口，图省事且流量均匀用固定窗口**。实际系统里这些算法常常分层组合：Nginx 的 `limit_req` 用漏桶思想，Spring Cloud Gateway 的 `RedisRateLimiter` 用令牌桶，Sentinel 的 QPS 统计用滑动窗口，Sentinel 流控本身也分直接拒绝、Warm Up（冷启动预热，类似令牌桶预热）、排队等待（漏桶）。"
+        },
+        {
+          "title": "Redis + Lua 分布式限流怎么写",
+          "body": "固定窗口最简单，一条 Lua 脚本保证原子性：\n\n```lua\n-- KEYS[1] = 限流 key；ARGV[1] = 窗口毫秒数；ARGV[2] = 阈值\nlocal current = redis.call('INCR', KEYS[1])\nif current == 1 then\n    redis.call('PEXPIRE', KEYS[1], ARGV[1])\nend\nif current > tonumber(ARGV[2]) then\n    return 0\nend\nreturn 1\n```\n\n问题就是固定窗口的边界突刺。滑动窗口日志用 ZSET 可以精确统计最近 N 毫秒：\n\n```lua\n-- KEYS[1] = 限流 key；ARGV[1] = 当前时间戳(ms)；ARGV[2] = 窗口(ms)\n-- ARGV[3] = 阈值；ARGV[4] = 本次请求的唯一标识\nlocal now = tonumber(ARGV[1])\nlocal window = tonumber(ARGV[2])\nredis.call('ZREMRANGEBYSCORE', KEYS[1], 0, now - window)\nif redis.call('ZCARD', KEYS[1]) < tonumber(ARGV[3]) then\n    redis.call('ZADD', KEYS[1], now, ARGV[4])\n    redis.call('PEXPIRE', KEYS[1], window)\n    return 1\nend\nreturn 0\n```\n\n注意时间戳应由**统一来源**提供：多实例各自取本机 `System.currentTimeMillis()` 会有时钟漂移，可以让所有实例传 Redis 服务器时间，或在 Lua 里调用 `redis.call('TIME')` 取服务端时间。ZSET 方案的代价是每个 key 保存 limit 个成员，1000 次/秒的高 QPS 接口就不适合；高 QPS 场景改用滑动窗口计数（把 1 秒切成 10 个 100ms 的格子）或令牌桶（只存一个 token 计数和上次补充时间），把 O(limit) 的内存降到 O(1)。"
+        },
+        {
+          "title": "限流 ≠ 熔断 ≠ 降级：Sentinel 的滑动窗口",
+          "body": "三者经常一起出现，但解决的问题不同：\n\n- **限流**：控制入口流量，超过阈值就拒绝，防止系统被打满；\n- **熔断**：下游不稳定时主动切断调用，防止线程被拖死（状态机：关闭 Closed → 错误率/慢调用比例超阈值 → 打开 Open 直接快速失败 → 经过一段时间进入半开 Half-Open 放行试探请求 → 成功则关闭，失败则继续打开）；\n- **降级**：出现异常或压力时返回兜底结果（默认值、缓存、空列表），保证主流程可用；此外还有**隔离**（线程池/信号量舱壁，把不同依赖隔开）。\n\nSentinel 的 QPS / 线程数统计基于**滑动窗口**：把 1 秒分成若干小窗口（如 2 个 500ms 或 10 个 100ms 的格子），每个格子里存 pass / block / exception / rt 统计，随时间滚动复用，既能近似最近 1 秒的精确值，又只需固定数量（O(1)）的槽位。它的流控规则支持 QPS、并发线程数、关联/链路、Warm Up 预热、匀速排队；熔断规则支持慢调用比例、异常比例、异常数；系统规则可根据 Load、CPU 使用率、平均 RT、入口 QPS 做自适应保护。"
+        }
+      ],
+      "points": [
+        "固定窗口简单，但窗口边界可能有 2 倍突刺。",
+        "滑动窗口日志按时间戳统计，无边界问题，但每个 key 要存 limit 个成员，内存 O(limit)。",
+        "令牌桶 = 固定速率补充 + 桶容量，允许一定突发量，最常用。",
+        "漏桶 = 恒定流出速率，强制平滑，超出桶容量即拒绝或排队。",
+        "分布式限流用 Redis + Lua 保证原子性；注意统一时间来源与热 key。",
+        "本地限流快但阈值按实例隔离，扩容后总阈值放大，应与全局限流配合。",
+        "限流、熔断、降级、隔离是四种不同保护手段；熔断器有闭合、打开、半开三种状态。"
+      ],
+      "code": "-- 固定窗口（有边界突刺；key 建议带业务维度，如 rl:order:userId）\nlocal current = redis.call('INCR', KEYS[1])\nif current == 1 then\n    redis.call('PEXPIRE', KEYS[1], ARGV[1])\nend\nif current > tonumber(ARGV[2]) then\n    return 0\nend\nreturn 1\n\n-- 令牌桶（令牌桶高频写入下每次请求都要写 Redis，也可用本地缓存 + 定期同步）\n-- 伪代码：elapsed = now - lastRefillAt\n-- tokens = min(capacity, tokens + elapsed * ratePerMs)\n-- if tokens >= 1 then tokens -= 1; return 1 else return 0\n\n-- 本地令牌桶 / 限流器示例（Guava，单机平滑限流）\n-- RateLimiter limiter = RateLimiter.create(10.0);\n-- if (!limiter.tryAcquire()) { return 429; }",
+      "pitfalls": [
+        "只用固定窗口做严格限流：窗口交界 0.2 秒内可能通过 2 倍阈值，对秒杀、签到这类瞬时敏感场景要换滑动窗口或令牌桶。",
+        "用 ZSET 滑动窗口保护 1000+ QPS 的接口：每个 key 存大量成员，内存涨得快，且每次请求要执行移除、计数、写入和过期多个操作，Redis 容易成为新的瓶颈。",
+        "Lua 里用应用服务器时间做窗口判断：多台机器时钟不一致会导致限流偏松或偏严，应让所有实例使用统一时间源（Redis TIME 或 NTP 同步）。",
+        "限流 key 设计太粗或太细：只按 IP 会误伤同一 NAT / 公司出口下的正常用户，只按用户 ID 又容易被批量注册绕过；常用「业务 + 用户 / IP / 接口」组合，并给白名单。",
+        "把单机限流阈值按总 QPS 配：3 台实例时每台都放行总阈值，整体限流变成 3 倍；本地限流阈值要按实例分摊，或者用全局限流。",
+        "阈值拍脑袋：没有经过容量评估与压测，阈值过低误伤业务，过高起不到保护作用；上线后应结合监控动态调整。",
+        "把限流当幂等用：限流只能减少重复请求的概率，不能保证同一请求只处理一次，防重仍需幂等键 / 唯一索引。"
+      ],
+      "interview": [
+        {
+          "q": "令牌桶和漏桶的区别？",
+          "a": "令牌桶以固定速率生成令牌，桶里可以攒令牌，所以允许一定程度的突发流量；漏桶则是请求先进入桶里，以固定速率流出，不允许突发，超出桶容量的请求会被拒绝或排队。简单说：令牌桶限制平均值、允许突发；漏桶强制输出平滑。"
+        },
+        {
+          "q": "单机限流和分布式限流怎么实现？",
+          "a": "单机可用 Guava RateLimiter（令牌桶思想）、信号量、Sentinel 单机模式；分布式用 Redis + Lua 保证原子性（固定窗口 INCR、ZSET 滑动窗口、Lua 令牌桶），或用 Redis 模块、网关层限流（Spring Cloud Gateway 的 RedisRateLimiter）、Sentinel 集群流控。常见做法是两层：网关做全局限流，应用内做本地兜底限流。"
+        },
+        {
+          "q": "固定窗口、滑动窗口、令牌桶、漏桶怎么选？",
+          "a": "流量均匀、要求不高用固定窗口；需要精确按最近时间统计、QPS 不高的防刷用滑动窗口日志；允许短时突发（对外 API、秒杀前置）用令牌桶；下游处理能力恒定、需要削峰填谷用漏桶。高 QPS 下还可用滑动窗口计数近似（固定槽位加权）来替代滑动窗口日志。"
+        },
+        {
+          "q": "用 Redis ZSET 实现滑动窗口限流，具体怎么做？有什么问题？",
+          "a": "每次请求先用 ZREMRANGEBYSCORE 删除窗口外的时间戳，ZCARD 得到当前放行数，小于阈值则 ZADD 当前时间戳并设置过期时间，否则拒绝；整段逻辑用 Lua 保证原子性。问题：每个 key 存储最多 limit 个成员，内存占用大；请求多时 ZADD/ZCARD 的 O(logN) 操作和 Redis 访问压力大；需要统一时间源；单 key 热点在大规模集群下也可能打满某个分片。优化方式：滑动窗口计数（分格累加）、令牌桶（O(1) 状态）、本地预限流减少 Redis 请求。"
+        },
+        {
+          "q": "限流、熔断、降级有什么区别？熔断器的状态机是怎样的？",
+          "a": "限流控制入口流量（超阈值直接拒绝）；熔断在下游异常/变慢时切断调用，避免线程耗尽；降级在异常或压力下返回兜底结果保证主流程可用。熔断器三态：Closed（正常放行、统计失败率/慢调用比例）→ 超过阈值进入 Open（快速失败，不再真实调用）→ 熔断时长过后进入 Half-Open（放行少量试探请求）→ 成功则 Closed，失败则重新 Open。"
+        },
+        {
+          "q": "Sentinel 的 QPS 是怎么统计的？和 Guava RateLimiter 有什么区别？",
+          "a": "Sentinel 用滑动窗口（LeapArray）把时间切成多个等长小窗口，每个窗口记录 pass/block/exception/rt 等统计值，随时间滚动复用，统计最近 1 秒的通过数或线程数来做流控判断。Guava RateLimiter 是基于令牌桶的单机限流，按速率发放许可，支持阻塞排队；Sentinel 则功能更全：单机/集群流控、QPS/线程数、Warm Up、排队等待、熔断降级、系统自适应保护，适合微服务场景。"
+        },
+        {
+          "q": "网关层的限流怎么做？Nginx 和 Spring Cloud Gateway 各用什么算法？",
+          "a": "Nginx 的 `limit_req` 基于漏桶（burst + nodelay 控制突发），`limit_conn` 限制并发连接数；Spring Cloud Gateway 的 `RequestRateLimiter` 过滤器默认用 Redis + Lua 实现令牌桶，按 KeyResolver（用户、IP、接口）维度限流；也可以在网关接入 Sentinel 做集群流控。网关层限流能挡掉大部分无效流量，但内部服务仍需要本地限流兜底。"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "固定窗口限流（每秒 10 次）的最大问题是？",
+          "options": [
+            "实现太复杂",
+            "窗口交界处可能瞬间通过 20 个请求",
+            "内存占用太大",
+            "不能拒绝请求"
+          ],
+          "answer": 1,
+          "explain": "如果第 1 秒最后 0.1 秒放行 10 个、第 2 秒前 0.1 秒又放行 10 个，这 0.2 秒内实际通过了 20 个请求，是阈值两倍。"
+        },
+        {
+          "q": "面对“平时每秒 10 个请求，偶尔瞬间涌入 50 个”的场景，最合适的是？",
+          "options": [
+            "固定窗口",
+            "令牌桶（速率 10，容量 30）",
+            "只做滑动窗口日志、不限阈值",
+            "直接不限流"
+          ],
+          "answer": 1,
+          "explain": "令牌桶按固定速率生成令牌保证平均速率，桶容量提供了吸收突发的能力，是这种场景的标准方案。"
+        },
+        {
+          "q": "用 Redis ZSET 实现滑动窗口限流，在 5000 QPS 的接口上最主要的问题是？",
+          "options": [
+            "完全无法保证原子性",
+            "每个 key 要保存 limit 个时间戳，内存占用高且每次请求的 ZSET 操作与 Redis 访问压力大",
+            "ZSET 不支持按时间范围删除",
+            "无法设置过期时间"
+          ],
+          "answer": 1,
+          "explain": "ZSET 滑动窗口的内存是 O(limit)，且每次请求都要执行 ZREMRANGEBYSCORE、ZCARD、ZADD 等操作。5000 QPS、阈值几百时，内存和 Redis 请求量都很可观，应改用滑动窗口计数或令牌桶（状态 O(1)）并在本地做一层预限流。"
+        }
+      ]
+    }
+  }
+}

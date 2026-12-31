@@ -1,0 +1,92 @@
+{
+  "id": "counter",
+  "title": "竞态、synchronized 与 CAS",
+  "tagline": "8 个线程各加 5 万次，为什么结果少了",
+  "phase": "阶段二 · 核心内功",
+  "tags": ["并发编程", "JMM"],
+  "demoKey": "counter",
+  "demoTitle": "实时演示：三种写法跑真实多线程对比",
+  "project": "对应演示：ConcurrencyDemoController",
+  "concept": "`count++` 看起来是一行，实际对应三步动作：**读取共享变量 → 加一 → 写回主内存**。当两个线程同时读到相同的旧值，各自加一后写回，后写的会覆盖先写的，这就是**竞态条件（Race Condition）**导致的**丢失更新**。\n\n并发正确性依赖 JMM 的三条性质：**原子性**（操作不可分割）、**可见性**（一个线程的修改其他线程能看到）、**有序性**（指令不会被随意重排到跨线程可见的位置）。\n\n三种常见写法对比：\n\n- **`synchronized` / `ReentrantLock`**：悲观锁，同一时刻只有一个线程进入临界区，同时保证原子性、可见性和有序性；拿不到锁的线程会阻塞或自旋。\n- **`AtomicInteger`**：基于 **CAS（Compare-And-Swap）** 的无锁乐观策略，循环执行“读期望值 → `compareAndSet(期望, 新值)`”，失败就重试；底层是 CPU 的 `cmpxchg` 指令配合 `volatile` 保证可见性。\n- **`volatile`**：只保证可见性和有序性（禁止指令重排），**不保证** `count++` 的原子性，所以单独用它修饰 int 仍然会丢更新。\n\nCAS 不是万能的：高竞争下大量线程自旋空转会浪费 CPU；还存在 ABA 问题（可用 `AtomicStampedReference` 带版本号解决）和只能保证单个变量原子性的限制。JDK 8 引入的 `LongAdder` 用分段累加（Cell 数组）分散热点，适合高并发统计，读取时再求和。\n\n演示里三种写法都在真实多线程下运行，期望值 = 线程数 × 每线程自增次数，对比实际值与丢失数。\n\n最后划一下重点：栈上的局部变量、方法参数天然线程私有，真正需要关注的是**共享可变状态**——静态变量、单例对象字段、缓存、共享集合。识别竞态先找“读-改-写”和“检查再执行”这两类复合操作；如果能用不可变对象、无共享设计或线程封闭来消除共享，通常比事后加锁更根本。",
+  "deep": [
+    {
+      "title": "从字节码看 i++ 为什么不是原子的",
+      "body": "对共享字段 `static int count` 执行 `count++`，字节码大致是：\n\n```text\ngetstatic  count   // ① 读\ndup\niconst_1\niadd               // ② 加一\nputstatic  count   // ③ 写\n```\n\n三条指令之间都可能被其他线程插入执行。两个线程交错的一种时序：\n\n| 时刻 | 线程 A | 线程 B | 内存中的 count |\n|---|---|---|---|\n| t1 | 读到 5 | | 5 |\n| t2 | | 读到 5 | 5 |\n| t3 | 写回 6 | | 6 |\n| t4 | | 写回 6 | 6 |\n\n两次自增只生效了一次。注意：方法内的局部变量 `int i; i++` 是线程私有的（在栈帧的局部变量表里），不存在这个问题；只有**共享的可变状态**才需要同步。"
+    },
+    {
+      "title": "JMM 与 happens-before：volatile 到底保证了什么",
+      "body": "Java 内存模型（JMM）没有规定共享变量一定在主内存里，而是用 **happens-before** 规则描述可见性：如果操作 A happens-before 操作 B，那么 A 的结果对 B 可见。主要规则有：\n\n- **程序次序**：同一线程内，前面的操作先于后面的操作；\n- **监视器锁**：对同一把锁的解锁先于后续的加锁；\n- **volatile 变量**：对 volatile 的写先于后续对它的读；\n- **线程启动 / 终止**：`Thread.start()` 先于线程内操作，线程内操作先于 `join()` 返回；\n- **传递性**：A→B、B→C 则 A→C。\n\n`volatile` 提供可见性（写立刻刷新到主内存、读强制从主内存加载，并插入内存屏障禁止重排），但**不保证复合操作的原子性**：`count++` 的读、改、写之间仍可被插队。它真正适合的场景是“状态标志位”和双重检查锁单例：\n\n```java\nprivate static volatile Singleton instance;\n\npublic static Singleton getInstance() {\n    if (instance == null) {\n        synchronized (Singleton.class) {\n            if (instance == null) {\n                instance = new Singleton();   // 必须 volatile 禁止 1、3 重排\n            }\n        }\n    }\n    return instance;\n}\n```\n\n`new` 对象分为分配内存、初始化、把引用赋给变量三步，若初始化与赋值重排，其他线程可能拿到“非 null 但还没初始化完”的对象。"
+    },
+    {
+      "title": "synchronized 的锁升级与 CAS 的 ABA",
+      "body": "**synchronized 锁升级**：JDK 6 起 HotSpot 对锁做了优化。无竞争时使用**偏向锁**（Mark Word 记录线程 ID，同一线程重入几乎零开销；JDK 15 起被废弃、JDK 18 移除），出现第二个线程竞争时升级为**轻量级锁**（栈帧里建锁记录，CAS 自旋抢占），自旋失败或竞争激烈时膨胀为**重量级锁**（依赖操作系统互斥量，未获锁的线程阻塞挂起）。此外 JIT 还会做锁消除、锁粗化。\n\n**CAS 的 ABA 问题**：线程 1 读到值 A，准备改 C 之前，线程 2 把 A 改成 B 又改回 A；线程 1 的 CAS 看到仍是 A 就成功了，却不知道中间发生过变化。对单纯的计数器无影响，但对“别人改过就不能改”的场景（如无锁栈）会有问题，解决办法是加版本号 `AtomicStampedReference`，或 JDK 9+ 的 `VarHandle`。\n\n**高竞争优化**：`AtomicLong` 所有线程竞争同一个变量，CPU 缓存一致性流量大；`LongAdder` 把值分散到多个 Cell，每个线程按 probe 值落到不同 Cell 累加，`sum()` 时再汇总，吞吐更高但 `sum()` 不是强一致快照。"
+    }
+  ],
+  "points": [
+    "`i++` 非原子（读-改-写），竞态导致丢失更新，结果小于期望值。",
+    "synchronized 保证原子性与可见性，竞争激烈时线程阻塞、涉及上下文切换。",
+    "AtomicXXX 基于 CAS 自旋，低竞争性能好，高竞争空转多。",
+    "volatile 只解决可见性、有序性，不解决 `count++` 的原子性。",
+    "CAS 有 ABA、自旋开销、只能保证单个变量三个局限。",
+    "高并发累加场景可用 LongAdder（分段热点），强一致原子更新仍用 AtomicXXX。"
+  ],
+  "code": "// 1. 无锁：i++ 会丢更新\ncount++;\n\n// 2. synchronized：互斥进入临界区\nsynchronized (lock) {\n    count++;\n}\n\n// 3. AtomicInteger：CAS 自旋（JDK 源码思路）\npublic final int incrementAndGet() {\n    return unsafe.getAndAddInt(this, valueOffset, 1) + 1;\n    // 内部等价于：\n    // do { v = getIntVolatile(this, valueOffset); }\n    // while (!compareAndSwapInt(this, valueOffset, v, v + 1));\n}\n\n// 4. 高并发统计：LongAdder 分段累加\nLongAdder adder = new LongAdder();\nadder.increment();\nlong total = adder.sum();",
+  "pitfalls": [
+    "用 `volatile` 修饰计数器并执行 `count++`：可见性有了，原子性没有，并发下仍会丢更新。",
+    "锁对象用错：每个线程各自 `new Object()` 等于没锁；锁 `Integer` / `String` 字面量可能因缓存或常量池被其他代码共享；建议用 `private static final Object LOCK = new Object()`。",
+    "把多个需要原子性的操作拆开：`if (atomic.get() < 10) atomic.incrementAndGet();` 整体仍不是原子的，要用 `updateAndGet` 或加锁。",
+    "静态方法上的 `synchronized` 锁的是 `Class` 对象，实例方法锁的是 `this`，两者并不互斥。",
+    "以为 Atomic 类永远比锁快：低竞争下确实快，高竞争下 CAS 自旋空转可能比锁更慢，热点累加考虑 LongAdder。",
+    "在 `synchronized` 块里做 RPC、IO 等耗时操作：锁持有时间过长会显著降低吞吐。"
+  ],
+  "interview": [
+    {
+      "q": "synchronized 和 ReentrantLock 有什么区别？",
+      "a": "synchronized 是 JVM 层面的隐式锁，自动释放，支持锁升级、可重入、非公平；ReentrantLock 是 API 层面的显式锁，需要手动 `unlock()`（必须放 finally），额外支持可中断获取、超时获取 `tryLock(timeout)`、公平锁、多个 Condition 条件队列，以及可查询锁状态。简单场景用 synchronized 足够，需要高级特性用 ReentrantLock。"
+    },
+    {
+      "q": "CAS 有什么缺点？",
+      "a": "① ABA 问题（可用 `AtomicStampedReference` 带版本号解决）；② 高并发下自旋长时间失败，白白消耗 CPU；③ 只能保证一个变量的原子性，多个变量需要 `AtomicReference` 封装成不可变对象或加锁。"
+    },
+    {
+      "q": "volatile 的作用是什么？哪些场景适用？",
+      "a": "保证可见性和有序性（禁止指令重排），不保证原子性。适用场景：状态标志位（如 `while (!running)`）、双重检查锁单例中修饰实例、发布不可变对象。不适用于需要“读-改-写”复合操作的计数。"
+    },
+    {
+      "q": "为什么双重检查锁单例（DCL）里的 instance 必须加 volatile？",
+      "a": "`instance = new Singleton()` 分为分配内存、初始化对象、把引用赋给 instance 三步，编译器和 CPU 可能把第 3 步和第 2 步重排。若没有 volatile，另一线程可能在初始化完成前看到非 null 的 instance，直接使用一个未初始化完的对象。volatile 禁止该重排并保证可见性。"
+    },
+    {
+      "q": "synchronized 的锁升级过程是怎样的？",
+      "a": "JDK 6 之后：偏向锁（只有一个线程反复进入时，把线程 ID 记在对象头 Mark Word 里，几乎无开销）→ 轻量级锁（有第二个线程竞争、但竞争不激烈时，在栈帧建锁记录并 CAS 自旋抢占）→ 重量级锁（自旋失败或竞争激烈时，依赖操作系统互斥量阻塞线程）。锁只能升级不能降级；偏向锁在 JDK 15 被废弃、JDK 18 移除。"
+    },
+    {
+      "q": "什么是 happens-before？能举几个例子吗？",
+      "a": "JMM 定义的跨线程可见性偏序关系：A happens-before B 意味着 A 的执行结果对 B 可见。常见规则：程序次序、监视器锁（解锁先于加锁）、volatile 写先于读、Thread.start 先于线程内操作、线程内操作先于 join 返回、中断先于被中断线程检测到中断、以及传递性。我们写同步代码时依赖这些规则推断哪些变量不需要额外同步。"
+    },
+    {
+      "q": "AtomicLong 和 LongAdder 有什么区别？",
+      "a": "AtomicLong 所有线程 CAS 竞争同一个 value，高并发时频繁 CAS 失败自旋；LongAdder 把值分散到 Cell 数组，线程按 probe 落到不同 Cell 累加，竞争激烈时还能扩容 Cell，`sum()` 读取时再合并，适合高并发计数。但 LongAdder 的 `sum()` 不是强一致的原子快照，且需要额外内存，低竞争下优势不明显。"
+    }
+  ],
+  "quiz": [
+    {
+      "q": "用 volatile 修饰 int count，多线程执行 count++，能保证最终结果正确吗？",
+      "options": ["能，volatile 保证原子性", "不能，volatile 不保证 count++ 的原子性", "能，只要线程数少于 4 个", "不能，因为 volatile 会禁用缓存"],
+      "answer": 1,
+      "explain": "volatile 只保证每次读取都从主内存拿最新值、写入立即刷回主内存，但“读-改-写”之间仍可能被其他线程插入，所以存在丢失更新。"
+    },
+    {
+      "q": "以下哪种方式不能解决 count++ 的竞态？",
+      "options": ["synchronized 代码块", "AtomicInteger.incrementAndGet()", "ReentrantLock 加锁", "只把 count 改成 volatile"],
+      "answer": 3,
+      "explain": "volatile 不保证复合操作的原子性。其余三种都能保证同一时刻只有一个线程完成读改写。"
+    },
+    {
+      "q": "双重检查锁单例中，instance 声明为 volatile 的直接目的是什么？",
+      "options": ["让 getInstance 方法变成线程安全", "禁止 new 对象时“初始化”与“引用赋值”重排，防止其他线程看到未初始化完成的对象", "提高读性能", "保证同一线程可重入"],
+      "answer": 1,
+      "explain": "new 包含分配内存、初始化、赋值三步，重排会让另一线程看到非 null 但未初始化完成的对象；volatile 禁止这种重排并保证可见性。方法本身的互斥由 synchronized 块保证。"
+    }
+  ]
+}

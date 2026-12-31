@@ -1,0 +1,88 @@
+{
+  "id": "arraylist",
+  "title": "ArrayList 扩容机制",
+  "tagline": "为什么循环里一直 add，偶尔会“卡一下”",
+  "phase": "阶段二 · 核心内功",
+  "tags": ["集合源码"],
+  "demoKey": "arraylist",
+  "demoTitle": "实时演示：逐步插入，观察 capacity 与复制次数",
+  "project": "对应子项目：wheel/MiniArrayList",
+  "concept": "ArrayList 底层是一个**动态数组**：`transient Object[] elementData` 存放元素，`int size` 记录实际元素个数，`modCount` 记录结构性修改次数（用于 fail-fast）。数组长度叫 capacity（容量），和元素个数是两个概念——`size()` 返回元素数量，容量只能通过扩容事件间接观察。\n\nJDK 8 的扩容策略：\n\n- 无参构造 `new ArrayList<>()` 时内部是共享的空数组，**第一次 add** 才扩容到默认容量 10；\n- 装不下时，新容量 = 旧容量 + 旧容量 >> 1，即 **1.5 倍**（10 → 15 → 22 → 33…）；\n- 如果 1.5 倍仍不够（例如 `addAll` 一次加入很多元素），就直接扩到所需的最小容量；\n- 扩容靠 `Arrays.copyOf` 申请新数组并整体复制，是一次 O(n) 操作，所以 `add` 偶尔会“卡一下”；\n- 能预估数据量时，用 `new ArrayList<>(expectedSize)` 或 `ensureCapacity` 预分配，可以避免多次扩容与复制。\n\n高频操作的复杂度：`get(i)` / `set(i, e)` 是 O(1)；尾部 `add` 均摊 O(1)；中间 `add` / `remove` 要移动后续元素，是 O(n)；`contains` 是 O(n)。删除元素不会自动缩容（除非调用 `trimToSize()`），大量删除后数组仍占着原来的容量。\n\n还要注意两件事：**ArrayList 不是线程安全的**，多线程同时 add 可能互相覆盖、size 不准，甚至抛 `ArrayIndexOutOfBoundsException`，并发读多写少可用 `CopyOnWriteArrayList`，或对写操作加锁 / `Collections.synchronizedList`；`Arrays.asList(...)` 返回的是长度固定的列表（可以 set，不能 add/remove），`Collections.emptyList()` 与 `List.of(...)` 则是不可变列表。",
+  "deep": [
+    {
+      "title": "1.5 倍扩容的代价：为什么不是 2 倍",
+      "body": "按 1.5 倍增长时，容量序列是 10、15、22、33…，把所有历史容量加起来约为最终容量的 **2 倍**；按 2 倍增长时总和约等于最终容量。两者都是 O(n) 的总复制量、均摊到每次 add 上都是 O(1)，差别在**空间**：\n\n- 2 倍扩容会留下最多接近一半的空槽，且扩容瞬间需要同时容纳旧数组和新数组，峰值内存更高；\n- 1.5 倍扩容空间浪费更少，代价是拷贝总次数略多；\n- 无论哪种策略，**能预估大小时直接给初始容量**最划算：如已知要放 1000 个元素，`new ArrayList<>(1000)` 只分配一次，按默认增长则要扩容约 12 次。\n\n另外，`addAll` 会先计算所需最小容量，再一次性扩容，不会逐个元素触发扩容；但如果反复 `addAll` 小集合，仍建议预估总量。"
+    },
+    {
+      "title": "fail-fast：为什么遍历时 remove 会抛异常",
+      "body": "ArrayList 内部维护 `modCount`，每次 add / remove / clear 等结构性修改都会 `modCount++`。用 for-each 遍历时编译器会把它改写成 Iterator，迭代器创建时记下 `expectedModCount = modCount`，每次 `next()` 前检查两者是否相等，不等就抛 `ConcurrentModificationException`（并发修改异常）。\n\n```java\nList<String> list = new ArrayList<>(Arrays.asList(\"a\", \"b\", \"c\"));\nfor (String s : list) {\n    if (\"b\".equals(s)) {\n        list.remove(s);   // 单线程也会抛 ConcurrentModificationException\n    }\n}\n\n// 正确做法一：迭代器自己的 remove\nIterator<String> it = list.iterator();\nwhile (it.hasNext()) {\n    if (\"b\".equals(it.next())) it.remove();\n}\n\n// 正确做法二：removeIf 或倒序下标删除\nlist.removeIf(\"b\"::equals);\n```\n\nfail-fast 只是**尽最大努力**发现错误，不是并发安全保障，也不保证一定抛出；CopyOnWriteArrayList 的迭代器基于快照，遍历时修改不会抛异常（fail-safe），但读到的是旧数据。"
+    },
+    {
+      "title": "几种构造方式的细节差异",
+      "body": "同样写 `new ArrayList<>(0)` 与 `new ArrayList<>()`，扩容节奏并不一样：\n\n- `new ArrayList<>()`：内部指向 `DEFAULTCAPACITY_EMPTY_ELEMENTDATA`，首次 add 直接扩到 **10**；\n- `new ArrayList<>(0)`：内部指向 `EMPTY_ELEMENTDATA`，首次 add 只扩到所需最小容量，之后是 1 → 2 → 3 → 4 → 6 → 9…（按 1.5 倍）；\n- `new ArrayList<>(collection)`：直接拷贝成数组；集合大小在 1~9 之间时容量取 10。\n\n本项目的 `MiniArrayList` 为了演示直观做了简化：只要从 0 容量起步，首次 add 就按 10 处理，之后完全按 1.5 倍增长。看演示时记住这一点即可，真实源码里两种空数组是刻意区分的。"
+    }
+  ],
+  "points": [
+    "size 是元素个数，capacity 是数组长度，两者不是一回事。",
+    "JDK 8：无参构造首次 add 扩到 10，之后按 1.5 倍增长（10 → 15 → 22 → 33…）。",
+    "扩容 = 申请新数组 + 整体复制（Arrays.copyOf），是 add 偶尔变慢的根源。",
+    "已知数据量时用带容量构造器或 `ensureCapacity` 预分配，避免多次扩容。",
+    "中间插入/删除要移动元素，复杂度 O(n)；删除后不会自动缩容。",
+    "ArrayList 非线程安全；遍历时改结构会触发 fail-fast 的 ConcurrentModificationException。"
+  ],
+  "code": "public boolean add(E e) {\n    if (size + 1 > data.length) {\n        grow(size + 1);\n    }\n    data[size++] = e;\n    return true;\n}\n\nprivate void grow(int minCapacity) {\n    int old = data.length;\n    int nw;\n    if (old == 0) {\n        nw = Math.max(10, minCapacity);      // 首次扩容按 10\n    } else {\n        nw = old + (old >> 1);               // 1.5 倍\n        if (nw < minCapacity) nw = minCapacity;\n    }\n    data = Arrays.copyOf(data, nw);          // 申请新数组并整体复制\n    growEvents.add(new int[]{size + 1, old, nw});\n}",
+  "pitfalls": [
+    "用 for-each 遍历时调用 `list.remove(x)`：即使单线程也会触发 `ConcurrentModificationException`，应使用 `Iterator.remove()`、`removeIf` 或倒序下标删除。",
+    "`Arrays.asList(...)` 返回的不是 ArrayList：长度固定，`add` / `remove` 会抛 `UnsupportedOperationException`；要可变请包一层 `new ArrayList<>(Arrays.asList(...))`。",
+    "认为 `new ArrayList<>(0)` 与 `new ArrayList<>()` 等价：JDK 8 中前者首次扩容为 1 而不是 10，后者才走默认容量 10。",
+    "忽略频繁扩容的性能损耗：大列表不给初始容量，会产生多次数组复制和 GC 压力；但也不要乱 `trimToSize`，多次删除后再扩容又会重新复制。",
+    "多线程直接 add 同一 ArrayList：会出现元素丢失、size 不准、数组越界，它不是线程安全容器。",
+    "以为删除元素后内存立刻释放：ArrayList 不会自动缩容，`remove` 只是把对应位置置为 null 并移动元素。"
+  ],
+  "interview": [
+    {
+      "q": "JDK 7 和 JDK 8 的 ArrayList 扩容有什么不同？",
+      "a": "JDK 7 在无参构造时就创建容量为 10 的数组，扩容公式 `oldCapacity + (oldCapacity >> 1)`；JDK 8 改为无参构造用空数组、首次 add 才扩到 10，新增 `grow` 方法并区分默认空数组与指定 0 容量的空数组。两者的增长倍率都是 1.5 倍。"
+    },
+    {
+      "q": "为什么 ArrayList 扩容是 1.5 倍，而不是 2 倍？",
+      "a": "1.5 倍在空间浪费和拷贝次数之间取折中：2 倍增长时容量最多浪费近一半，且扩容瞬间内存峰值高；1.5 倍浪费更少，虽然历史拷贝总量约为最终容量的 2 倍，但均摊仍是 O(1)。另外 1.5 倍 `old + (old >> 1)` 用移位实现，效率高。"
+    },
+    {
+      "q": "遍历 ArrayList 时删除元素为什么会抛异常？怎么正确删除？",
+      "a": "for-each 底层是 Iterator，创建时记录 `expectedModCount`；list.remove 会让 `modCount` 增加，迭代器 `next()` 校验 `modCount != expectedModCount` 时抛 `ConcurrentModificationException`，这是 fail-fast 机制。正确方式：用 `Iterator.remove()`、`removeIf(...)`，或从后往前按下标删除。"
+    },
+    {
+      "q": "ArrayList 和 LinkedList 怎么选？",
+      "a": "ArrayList 基于数组，随机访问 O(1)，内存连续、缓存命中率高，尾部追加均摊 O(1)，中间插入删除 O(n)；LinkedList 基于双向链表，头尾插入删除 O(1)，但随机访问 O(n)，每个节点额外存前驱后继指针，内存占用更大、缓存局部性差。实际业务中绝大多数场景 ArrayList 更优，需要队列/双端队列时优先用 ArrayDeque。"
+    },
+    {
+      "q": "ArrayList 线程安全吗？怎么做到线程安全？",
+      "a": "不安全，并发 add 可能导致元素覆盖、size 不准、数组越界。可选方案：`Collections.synchronizedList`（读写都加同一把锁）、`CopyOnWriteArrayList`（写时复制，读无锁，适合读多写少，但写开销大且读到的可能是旧数据）、或加锁/使用线程安全的队列。"
+    },
+    {
+      "q": "ArrayList 删除元素后数组会缩小吗？",
+      "a": "不会自动缩容，只是把 `size` 减一、对应槽位置 null 并移动后续元素。如果确实要释放空间，可以显式调用 `trimToSize()`，把容量压缩到与 size 一致，但要注意之后再次 add 又会触发扩容。"
+    }
+  ],
+  "quiz": [
+    {
+      "q": "空 ArrayList 第一次 add 一个元素后，capacity 是多少？",
+      "options": ["1", "10", "15", "0"],
+      "answer": 1,
+      "explain": "JDK 8 无参构造是空数组，首次 add 时扩容到默认容量 10（DEFAULT_CAPACITY）。"
+    },
+    {
+      "q": "容量从 10 开始，连续 add 到第 16 个元素时，容量会变为？",
+      "options": ["20", "22", "25", "30"],
+      "answer": 1,
+      "explain": "10 + (10 >> 1) = 15；15 满了之后 15 + (15 >> 1) = 22。插入第 16 个元素前需要扩容到 22。"
+    },
+    {
+      "q": "用 for-each 遍历 ArrayList，在循环体里调用 `list.remove(s)`，会发生什么？",
+      "options": ["总是正常删除且不报错", "通常立即抛出 ConcurrentModificationException", "编译错误", "只有多线程时才会报错"],
+      "answer": 1,
+      "explain": "单线程下也会触发 fail-fast：for-each 底层是 Iterator，list.remove 修改了 modCount，下一次 next() 校验时 expectedModCount 不等于 modCount，抛出 ConcurrentModificationException。"
+    }
+  ]
+}

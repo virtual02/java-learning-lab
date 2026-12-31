@@ -1,0 +1,96 @@
+{
+  "id": "hashmap",
+  "title": "HashMap：数组 + 链表 + 扩容",
+  "tagline": "从 hash 扰动到 rehash，每一步都摊开看",
+  "phase": "阶段二 · 核心内功",
+  "tags": ["集合源码", "数据结构"],
+  "demoKey": "hashmap",
+  "demoTitle": "实时演示：手写 MiniHashMap 的每一步 put",
+  "project": "对应子项目：wheel/MiniHashMap",
+  "concept": "HashMap 的主干是 `Node[] table` 桶数组，每个桶挂一条链表；JDK 8 起，当链表长度达到 8 且数组容量 ≥ 64 时，链表会转为红黑树，查询从 O(n) 降为 O(log n)。\n\n一次 `put(key, value)` 的关键步骤：\n\n1. 取 `key.hashCode()` 做**扰动**：`h ^ (h >>> 16)`，让高 16 位也参与运算，减少低位相同导致的冲突；\n2. 用 `(n - 1) & hash` 算桶下标（要求容量 n 是 2 的幂，等价于 `hash % n` 但更快）；\n3. 桶为空直接放入；桶不为空则逐个比较 `hash` 与 `equals`：找到相同 key 就覆盖 value，找不到就追加到链表尾部；\n4. 插入后若 `size > threshold`（容量 × 负载因子 0.75），就把容量**扩为 2 倍**并重新分配节点。\n\n几个关键默认值：初始容量 16、负载因子 0.75、链表树化阈值 8、树退化回链表的阈值 6、最小树化容量 64、最大容量 2^30。构造时传入的初始容量会被 `tableSizeFor` 调整成不小于它的最小 2 的幂（例如传 10 实际是 16）。\n\n扩容时 JDK 8 做了优化：容量翻倍后，节点的新下标只有两种可能——留在原位置 `i`，或移到 `i + oldCap`，取决于 `hash & oldCap` 这一位是 0 还是 1，无需重新计算哈希，也不必每个节点重新取模。\n\nHashMap 允许一个 null key（固定放在桶 0）和多个 null value；遍历顺序不保证稳定；它**不是线程安全的**，并发 put 可能丢数据或 size 不准，并发场景应使用 `ConcurrentHashMap`。\n\n使用上的两个建议：`putIfAbsent`、`computeIfAbsent`、`merge` 可以把“先判断再写入”合并成一次操作，减少重复查找；预估元素数量时，初始容量可以设为 `(int) (expected / 0.75f) + 1` 再向上取到 2 的幂，避免运行中多次扩容。",
+  "deep": [
+    {
+      "title": "扰动函数与“容量必须是 2 的幂”",
+      "body": "为什么不能直接拿 `hashCode()` 对容量取模？因为 `hashCode` 的低位并不均匀：如果容量是 16，`(n - 1)` 是 `0b1111`，只取 hash 的低 4 位，高位差异被完全忽略。HashMap 的办法是先把高 16 位异或到低 16 位：\n\n```java\nstatic final int hash(Object key) {\n    int h;\n    return (key == null) ? 0 : (h = key.hashCode()) ^ (h >>> 16);\n}\n```\n\n这样高位的信息也混进了低位，桶分布更均匀。而容量是 2 的幂时，`(n - 1) & hash` 等价于 `hash % n`，却只需一次位运算。\n\n构造 HashMap 时 `tableSizeFor(cap)` 会把任意容量向上取整到 2 的幂：把 `cap - 1` 不断按位或上右移 1、2、4、8、16 位，让低位全部变成 1，最后加 1。若 `new HashMap<>(10)`，实际容量是 16，阈值是 12。"
+    },
+    {
+      "title": "扩容时的 rehash：为什么不用重新取模",
+      "body": "容量从 n 翻倍到 2n 后，`(2n - 1) & hash` 相比 `(n - 1) & hash` 只多看了新增加的那一位（也就是 `oldCap` 对应的位）：\n\n- 该位为 0：新下标 = 原下标 `i`；\n- 该位为 1：新下标 = `i + oldCap`。\n\n所以判断条件就是 `(e.hash & oldCap) == 0`。JDK 8 把每条链表拆成 lo 链和 hi 链，分别挂到新数组的 `j` 和 `j + oldCap` 位置，并**保持节点相对顺序**（不再是 JDK 7 的头插法），避免并发扩容时形成环形链表。\n\n演示里当 `size + 1 > threshold` 时先扩容再插入，用来把 RESIZE 步骤和移动明细独立展示出来；JDK 8 真实实现是先插入、再 `if (++size > threshold) resize()`。两者最终容量增长节点相同，只是步骤顺序略有差异。"
+    },
+    {
+      "title": "树化与退化：为什么是 8 和 64",
+      "body": "链表查询是 O(n)，冲突严重时性能会退化，所以 JDK 8 引入了红黑树。但树节点占用空间约为链表节点的两倍，不能一冲突就树化：\n\n- `TREEIFY_THRESHOLD = 8`：在负载因子 0.75 下，桶中元素数达到 8 的概率极低（泊松分布下约千万分之一），正常情况几乎不会树化；\n- `MIN_TREEIFY_CAPACITY = 64`：即使链表长度到了 8，如果数组容量还不到 64，会先扩容而不是树化——因为冲突多半是容量太小导致的；\n- `UNTREEIFY_THRESHOLD = 6`：删除节点后树节点数降到 6 才退化成链表，8 和 6 之间留出缓冲区，避免在临界值附近反复翻转。\n\n另外，JDK 8 的树化还有防 HashDoS 的考虑：构造大量同桶 key 时，红黑树可以把 O(n) 的查找拉回 O(log n)。当 key 不可比较（没有实现 Comparable）时，TreeNode 会用 `System.identityHashCode` 来辅助比较。"
+    },
+    {
+      "title": "JDK 7 与 JDK 8 的区别（也是并发不安全的故事）",
+      "body": "1. **数据结构**：JDK 7 只有数组 + 链表；JDK 8 增加红黑树。\n2. **哈希扰动**：JDK 7 做 4 次移位异或，JDK 8 简化为 1 次 `h ^ (h >>> 16)`。\n3. **插入方式**：JDK 7 头插法（新节点放链头），JDK 8 尾插法。\n4. **扩容时**：JDK 7 需要重新计算每个节点的索引（`indexFor`）；JDK 8 用 `hash & oldCap` 拆分链表，且保持相对顺序。\n5. **并发风险**：JDK 7 多线程同时扩容时头插法可能把链表接成环，之后 `get` 死循环、CPU 打满；JDK 8 用尾插解决了成环问题，但仍然可能丢数据、size 不准，所以都不是线程安全的。并发场景用 `ConcurrentHashMap`（JDK 8 用 CAS + synchronized 锁单个桶头节点，扩容时可多线程协助迁移）。"
+    }
+  ],
+  "points": [
+    "定位 = 扰动函数 `h ^ (h >>> 16)` + `(n - 1) & hash`，所以容量必须是 2 的幂。",
+    "冲突时用 hash 与 equals 定位节点；JDK 8 尾插，JDK 7 头插。",
+    "负载因子 0.75 是空间与冲突的权衡，超过阈值（容量 × 0.75）触发 2 倍扩容。",
+    "扩容后节点只有两种去向：`hash & oldCap == 0` 留原位，否则移到 `i + oldCap`。",
+    "链表长度 ≥ 8 且容量 ≥ 64 才树化；树节点数降到 6 才退化回链表。",
+    "HashMap 无序、非线程安全；需要顺序用 LinkedHashMap，需要排序用 TreeMap，并发用 ConcurrentHashMap。"
+  ],
+  "code": "final V putVal(int hash, K key, V value, boolean onlyIfAbsent, boolean evict) {\n    Node<K,V>[] tab; Node<K,V> p; int n, i;\n    if ((tab = table) == null || (n = tab.length) == 0)\n        n = (tab = resize()).length;               // 首次 put 才初始化数组\n    if ((p = tab[i = (n - 1) & hash]) == null)\n        tab[i] = newNode(hash, key, value, null);   // 桶为空，直接放入\n    else {\n        Node<K,V> e; K k;\n        if (p.hash == hash && ((k = p.key) == key || (key != null && key.equals(k))))\n            e = p;                                 // 头节点即相同 key\n        else if (p instanceof TreeNode)\n            e = ((TreeNode<K,V>) p).putTreeVal(this, tab, hash, key, value);\n        else {\n            for (int binCount = 0; ; ++binCount) {\n                if ((e = p.next) == null) {        // 走到链尾，尾插\n                    p.next = newNode(hash, key, value, null);\n                    if (binCount >= TREEIFY_THRESHOLD - 1)\n                        treeifyBin(tab, hash);     // 链表过长：树化或扩容\n                    break;\n                }\n                if (e.hash == hash && ((k = e.key) == key || (key != null && key.equals(k))))\n                    break;\n                p = e;\n            }\n        }\n        if (e != null) { /* 已有 key：onlyIfAbsent 为 false 时覆盖 value */ }\n    }\n    if (++size > threshold)\n        resize();                                  // 先插入，再判断扩容\n    return null;\n}",
+  "pitfalls": [
+    "把可变对象作为 key：字段修改后 hashCode 变化，get 时定位到错误的桶，等于“存进去就丢了”。",
+    "以为 JDK 8 也是先扩容再插入：JDK 8 是先插入再判断 `++size > threshold`；本项目手写演示为了展示清晰先扩容再插入，二者最终容量一致。",
+    "认为 JDK 8 改成尾插法后就线程安全了：并发 put 仍会丢失数据或 size 不准；JDK 7 头插法在并发扩容时还可能形成环形链表导致 get 死循环。",
+    "`new HashMap<>(10)` 被当成容量 10：实际会被调整为 16（阈值 12）。要装 100 个元素不扩容，应按 100 / 0.75 ≈ 134 再取 2 的幂，即 256。",
+    "依赖 HashMap 的遍历顺序：它不保证顺序，扩容后顺序还可能改变；需要插入顺序用 LinkedHashMap，需要按 key 排序用 TreeMap。",
+    "用 `containsKey` 判断后再 `put` 做“取不到才写入”：两步不是原子的，单线程也没必要；用 `computeIfAbsent` / `putIfAbsent`。"
+  ],
+  "interview": [
+    {
+      "q": "HashMap 的容量为什么必须是 2 的幂？传入 10 会怎样？",
+      "a": "容量是 2 的幂时 `(n - 1) & hash` 才等价于 `hash % n`，且能利用扰动后的低位均匀分布，位运算也比取模快。传入 10 时 `tableSizeFor` 会向上取整到 16，第一次 put 后阈值为 12。"
+    },
+    {
+      "q": "扩容后为什么不需要重新计算 hashCode？",
+      "a": "容量翻倍后，`(2n - 1) & hash` 相比原来只多比较了 `oldCap` 那一位：该位为 0 就留在原下标，为 1 就移到 `i + oldCap`。JDK 8 据此把桶内链表拆成 lo / hi 两条链，避免重新取模，且保持节点相对顺序。"
+    },
+    {
+      "q": "JDK 7 和 JDK 8 的 HashMap 有哪些区别？",
+      "a": "① 结构：JDK 8 增加红黑树；② 扰动：JDK 7 四次移位异或，JDK 8 只做一次 `h ^ (h >>> 16)`；③ 插入：JDK 7 头插，JDK 8 尾插；④ 扩容：JDK 7 重新计算下标，JDK 8 用 `hash & oldCap` 拆分并保持顺序；⑤ JDK 7 并发扩容可能成环导致 get 死循环，JDK 8 修复了成环但仍不是线程安全的。"
+    },
+    {
+      "q": "JDK 8 为什么引入红黑树？阈值为什么是 8 和 6？",
+      "a": "冲突严重时链表查询是 O(n)，红黑树降到 O(log n) 并缓解哈希碰撞攻击。阈值 8 是因为负载因子 0.75 下链表长度到 8 的概率极小（泊松分布约千万分之一），而树节点空间约是链表的两倍，没必要过早树化；退化阈值 6 与 8 之间留缓冲区，避免在临界点反复树化/退化。"
+    },
+    {
+      "q": "为什么负载因子默认是 0.75？",
+      "a": "空间与时间的折中：负载因子越大，数组利用率越高但冲突越多、查找变慢；越小冲突少但要不断扩容、空间浪费。0.75 在常见实现中兼顾了空间开销和冲突概率，并且 `threshold = capacity * 0.75` 容易计算。空间紧张时可调大，但会以查找性能为代价。"
+    },
+    {
+      "q": "ConcurrentHashMap 在 JDK 8 中是如何保证线程安全的？",
+      "a": "JDK 8 放弃分段锁，改为数组 + 链表 + 红黑树：写操作先用 CAS 尝试把节点放入空桶，桶非空时用 `synchronized` 锁住桶的头节点，只影响该桶；读操作不加锁，依赖 volatile 的 Node.val 与 table 保证可见性；size 用 LongAdder 风格的分段计数器；扩容时多个线程可协助迁移。"
+    },
+    {
+      "q": "为什么说并发下 HashMap 不安全？",
+      "a": "JDK 7 头插法在并发扩容时可能让节点互相指向形成环形链表，后续 get 会死循环打满 CPU；JDK 8 改成尾插不会再成环，但并发 put 同一桶仍可能互相覆盖、size 计数不准。用 ConcurrentHashMap 或外部加锁。"
+    }
+  ],
+  "quiz": [
+    {
+      "q": "初始容量 16、负载因子 0.75，最多存多少个元素就会触发扩容？",
+      "options": ["放入第 13 个元素时触发扩容", "放入第 16 个之后", "放入第 10 个之后", "永远不会扩容"],
+      "answer": 0,
+      "explain": "阈值 threshold = 16 × 0.75 = 12。JDK 8 是先插入再判断 `++size > threshold`，所以插入第 13 个元素后 size 变为 13 > 12，触发扩容到 32。"
+    },
+    {
+      "q": "两个 key 的 hashCode 不同，但 `hash & (n - 1)` 相同，HashMap 怎么处理？",
+      "options": ["覆盖旧值", "报错", "放在同一个桶里，用 equals 继续比较", "自动重新哈希"],
+      "answer": 2,
+      "explain": "落到同一个桶说明发生哈希冲突，桶内用 hash 和 equals 比较 key：相等就覆盖，不等就追加到链表后面（或插入红黑树）。"
+    },
+    {
+      "q": "`new HashMap<>(10)` 创建后，第一次 put 完成时数组容量是多少？",
+      "options": ["8", "10", "16", "32"],
+      "answer": 2,
+      "explain": "构造方法里的 `tableSizeFor(10)` 会把阈值设为不小于 10 的最小 2 的幂，即 16；第一次 put 时按阈值初始化数组，容量为 16，实际阈值随后变为 16 × 0.75 = 12。"
+    }
+  ]
+}

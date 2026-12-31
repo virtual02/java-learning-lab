@@ -1,0 +1,83 @@
+{
+  "id": "string-pool",
+  "title": "String 与字符串常量池",
+  "tagline": "一行字读懂 ==、equals 和 intern 到底在比什么",
+  "phase": "阶段一 · 语言地基",
+  "tags": ["Java 基础", "JVM 内存"],
+  "demoKey": "string",
+  "demoTitle": "实时演示：== 比较的到底是什么",
+  "project": "对应演示：StringDemoController",
+  "concept": "**String 是不可变类**：类被 `final` 修饰，内部保存字符的数组也是 `private final`（JDK 8 是 `char[] value`，JDK 9 之后改为 `byte[] value` 以节省空间）。所有看起来“修改”字符串的方法——`substring`、`replace`、`concat`、`toUpperCase`——都会**返回新对象**，原对象保持不变；`hashCode` 也会被缓存下来，只计算一次。\n\n**字符串常量池（String Pool）** 是一块全局的、按内容去重的字符串缓存。用双引号写出的字面量在类加载解析时就会尝试放入池中，内容相同的字面量只保留一份，所以 `\"java\" == \"java\"` 为 `true`。JDK 7 之前常量池在永久代，JDK 7 起搬到了**堆**中，这样它也能被垃圾回收。\n\n`new String(\"java\")` 则不同：字面量 `\"java\"` 先进入常量池，`new` 又会在堆上**新建一个对象**，两者的引用地址不同。`==` 比较引用地址，所以为 `false`；`equals()` 被 String 重写过，逐字符比较内容，所以为 `true`；`intern()` 会返回常量池中那个规范字符串的引用，因此 `new String(\"java\").intern() == \"java\"` 又变回 `true`。\n\n还有两个容易忽略的细节：**编译期常量折叠**会把 `\"ja\" + \"va\"` 直接算成 `\"java\"` 放进常量池；被 `final` 修饰、且在声明处就用常量初始化的变量同样属于编译期常量，`prefix + \"va\"` 也会被折叠。反过来，只要参与拼接的是普通变量或方法返回值，就会在运行期生成新对象（JDK 8 由编译器改写成 `StringBuilder`，JDK 9+ 改用 `invokedynamic` + `StringConcatFactory`）。\n\n最后要记住 `intern()` 不是免费的优化：被 intern 的字符串会被常量池长期引用，大量动态字符串调用 `intern()` 可能让池不断膨胀、增加 GC 压力。",
+  "deep": [
+    {
+      "title": "三个容易混淆的“常量池”",
+      "body": "Class 文件常量池、运行时常量池、字符串常量池不是一回事：\n\n- **Class 文件常量池**：`.class` 文件里的一张表，存放字面量、类名、方法名、描述符等符号引用，是静态文件内容；\n- **运行时常量池**：类加载后每个类在方法区（JDK 8 起为元空间）里的运行期表示，存放 Class 文件常量池的内容以及运行期产生的常量；\n- **字符串常量池**：全局唯一，存放的是**字符串对象的引用**，JDK 7 起位于堆中。\n\n所以说“字面量在常量池”时，字符串对象本体在堆里，池里存的是指向它的引用。JDK 7 把字符串常量池从永久代迁到堆，是因为永久代空间有限、回收条件苛刻，字符串量大时很容易 PermGen OOM；放到堆里后可以像普通对象一样被回收，也能被更多场景共享。"
+    },
+    {
+      "title": "编译期常量折叠的边界",
+      "body": "只有**编译期常量**（字面量、`final` 基本类型、声明处用常量表达式初始化的 `final String`）参与的拼接，才会在编译期折叠：\n\n```java\nfinal String A = \"ja\";\nString s1 = A + \"va\";             // 折叠 → \"java\"，与字面量同一对象\nString b = \"ja\";\nString s2 = b + \"va\";             // b 不是 final，运行期拼接 → 新对象\nfinal String C = String.valueOf(\"ja\");\nString s3 = C + \"va\";             // 初值是方法调用，不是常量 → 新对象\n```\n\n判断口诀：**编译器能不能不看运行结果就直接算出结果**。能，结果就进常量池；不能，就运行期新建对象。IDE 里经常能看到 `s1 == \"java\"` 是 `true` 而 `s2 == \"java\"` 是 `false`，根源就在这里。"
+    },
+    {
+      "title": "字符串拼接的演进与循环陷阱",
+      "body": "JDK 8 中 `a + b + c` 会被 javac 改写成 `new StringBuilder().append(a).append(b).append(c).toString()`；JDK 9+ 改用 `invokedynamic` 绑定到 `StringConcatFactory`，按参数类型生成更直接的拼接逻辑。\n\n不管哪个版本，一行 `+` 在循环里都会放大成大量临时对象：\n\n```java\n// 反例：循环里反复创建 StringBuilder 与 String，O(n²) 复制\nString result = \"\";\nfor (int i = 0; i < 10000; i++) {\n    result += i;\n}\n\n// 正例：一个 StringBuilder 复用到底\nStringBuilder sb = new StringBuilder(10000);\nfor (int i = 0; i < 10000; i++) {\n    sb.append(i);\n}\nString ok = sb.toString();\n```\n\n循环拼接用 `StringBuilder`（非线程安全、快）；确实有多线程共享需求才用 `StringBuffer`（方法带 `synchronized`）。"
+    }
+  ],
+  "points": [
+    "`==` 比较引用地址，`equals()` 比较内容；String 重写了 equals。",
+    "字面量进入常量池并复用；`new String(...)` 每次都在堆上新建对象。",
+    "编译期常量拼接（`\"ja\" + \"va\"`、`final` 常量变量）会被折叠，结果仍在池中。",
+    "运行期拼接（普通变量或方法返回值参与）会创建新对象，不在池中。",
+    "JDK 7 起字符串常量池位于堆中；JDK 9 起 String 内部改用 `byte[]` 存储。",
+    "`intern()` 返回池中的规范引用；不要用它给大量动态字符串做“缓存”。"
+  ],
+  "code": "String s1 = \"java\";\nString s2 = \"java\";\nString s3 = new String(\"java\");\nString s4 = new String(\"java\").intern();\nString a = \"ja\";\nString s5 = a + \"va\";\nfinal String prefix = \"ja\";\nString s6 = prefix + \"va\";\n\nSystem.out.println(s1 == s2);   // true  同一常量池对象\nSystem.out.println(s1 == s3);   // false new 在堆上新建\nSystem.out.println(s1 == s4);   // true  intern() 返回池中引用\nSystem.out.println(s1 == s5);   // false 运行期拼接\nSystem.out.println(s1 == s6);   // true  final 常量折叠",
+  "pitfalls": [
+    "用 `==` 比较字符串内容：只有两边都是编译期常量时才“碰巧”为 true，接口返回值、用户输入、JSON 解析结果必须用 `equals` / `Objects.equals`。",
+    "以为 `final String` 一定折叠：`final String s = other.get();` 是运行期赋值，不参与常量折叠。",
+    "在循环里写 `s += x`：每次迭代都会创建新的 `StringBuilder` 和 `String`，数据量大时是明显的性能问题。",
+    "把 `intern()` 当缓存：常量池中的字符串长期存活且难以回收，动态生成的大字符串大量 intern 会带来内存压力。",
+    "混淆三个“常量池”：字面量对象在堆里，字符串常量池存的是引用，运行时常量池在元空间。"
+  ],
+  "interview": [
+    {
+      "q": "为什么 String 要设计成不可变的？",
+      "a": "四点：**安全**（类名、文件路径、SQL 参数等作为参数传递时不会被调用方篡改）；**可缓存 hash**（hashCode 只算一次，做 HashMap 的 key 非常高效）；**可共享**（常量池和多处字面量可以安全复用，节省内存）；**线程安全**（多线程并发读取无需任何同步）。"
+    },
+    {
+      "q": "`String s = new String(\"abc\");` 创建了几个对象？",
+      "a": "如果常量池里原本没有 `abc`，一共 2 个：池中一个字面量对象 + 堆上一个 new 出来的对象；如果池里已有 `abc`，则只新建 1 个堆对象。注意引用 `s` 指向的是堆上 new 出来的那个。"
+    },
+    {
+      "q": "`intern()` 做了什么？JDK 7 前后有什么变化？",
+      "a": "`intern()` 检查常量池：已有内容相等的字符串就返回池中引用；没有则把当前字符串的引用放入池中再返回。JDK 7 之前常量池在永久代，intern 时可能需要把对象复制一份到永久代；JDK 7 起常量池在堆中，直接存引用，不再复制，避免了永久代溢出。"
+    },
+    {
+      "q": "String、StringBuilder、StringBuffer 有什么区别？",
+      "a": "String 不可变，每次拼接产生新对象；StringBuilder 可变、非线程安全，单线程拼接首选，底层是可扩容的字符数组；StringBuffer 可变、方法用 `synchronized` 修饰，线程安全但性能较低。少量拼接（编译器可优化）可以直接用 `+`，循环或大量拼接应显式使用 StringBuilder。"
+    },
+    {
+      "q": "为什么 JDK 7 要把字符串常量池从永久代移到堆里？",
+      "a": "永久代大小受限（`-XX:MaxPermSize`）且回收效率低，大量字符串场景容易 `PermGen space` OOM；堆内存更大、回收更成熟，迁移后常量池字符串可以被正常 GC，也便于统一管理。JDK 8 随后用元空间彻底取代了永久代。"
+    }
+  ],
+  "quiz": [
+    {
+      "q": "`String s = \"ja\"; String t = s + \"va\"; System.out.println(t == \"java\");` 输出什么？",
+      "options": ["true", "false", "编译错误", "抛异常"],
+      "answer": 1,
+      "explain": "s 不是编译期常量（普通变量），`s + \"va\"` 在运行期拼接产生新对象，与常量池中的 `\"java\"` 地址不同，所以是 false。"
+    },
+    {
+      "q": "下列哪种写法能让 `==` 的结果为 true？",
+      "options": ["new String(\"x\") == \"x\"", "new String(\"x\").intern() == \"x\"", "new String(\"x\") == new String(\"x\")", "\"x\" + System.currentTimeMillis() == \"x\""],
+      "answer": 1,
+      "explain": "intern() 返回常量池中该字符串的引用，与字面量指向同一个对象；new 一定新建，运行期拼接也一定新建。"
+    },
+    {
+      "q": "`final String a = \"ja\"; String b = a + \"va\"; System.out.println(b == \"java\");` 输出什么？",
+      "options": ["false", "true", "编译错误", "运行期抛异常"],
+      "answer": 1,
+      "explain": "a 是 final 修饰、在声明处用字面量初始化的编译期常量，`a + \"va\"` 在编译期折叠为 `\"java\"`，与字面量指向常量池中同一个对象。"
+    }
+  ]
+}
